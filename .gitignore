@@ -1,0 +1,39 @@
+# Visual Studio
+.vs/
+*.user
+*.suo
+
+# Node.js
+node_modules/
+.next/
+out/
+
+# Variables de entorno
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Credenciales y configuración local
+etl/config/config.yaml
+
+# Logs
+*.log
+logs/
+
+# Bases de datos locales
+*.db
+
+# Datos generados
+etl/data/salida/*
+etl/data/entrada/*
+
+# Archivos temporales
+.DS_Store
+Thumbs.db

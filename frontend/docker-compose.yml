@@ -1,0 +1,16 @@
+services:
+  app:
+    container_name: next-app
+    build: .
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      - CHOKIDAR_USEPOLLING=true
+    volumes:
+      - .:/app
+      - /app/node_modules # Evita conflictos con dependencias
+      - /app/.next # Mantiene el cache de compilación en el host
+    command: pnpm run dev
+    restart: unless-stopped

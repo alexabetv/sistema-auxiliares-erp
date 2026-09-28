@@ -1,0 +1,11 @@
+# =============================================================================
+# requirements.txt - Dependencias del proyecto ETL AUX ERP
+# Instalar con: pip install -r requirements.txt
+# =============================================================================
+
+requests>=2.31.0          # HTTP para consumir APIs REST de RindeGastos v1 y v2
+pyyaml>=6.0               # Leer config/config.yaml
+pandas>=2.0.0             # Manipulacion de DataFrames (CSVs)
+mysql-connector-python>=8.0.33  # Conexion a MySQL
+paramiko>=3.3.0           # Cliente SFTP para subir/bajar archivos del ERP
+schedule>=1.2.0           # Programador de tareas (cada 1 hora)
