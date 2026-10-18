@@ -95,11 +95,6 @@ export function AppSidebar() {
                 <span className="text-xs text-muted-foreground">
                   {session?.user?.email}
                 </span>
-                {session?.user?.rut && (
-                  <span className="text-xs text-muted-foreground">
-                    RUT: {session.user.rut}
-                  </span>
-                )}
               </div>
             </DropdownMenuLabel>
             <DropdownMenuItem onClick={() => signOut()}>
