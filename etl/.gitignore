@@ -1,0 +1,7 @@
+# Nunca subir configuraciones con credenciales reales
+config/config.local.yaml
+config/config.yaml
+.env
+__pycache__/
+*.pyc
+logs/
