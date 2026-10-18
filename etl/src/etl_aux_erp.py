@@ -86,10 +86,10 @@ with open('config/config.yaml', 'r', encoding='utf-8') as f:
 MYSQL = CONFIG['mysql']
 SFTP  = CONFIG['sftp']
 
-RUTA_CABECERA_API    = 'data/entrada/cabecera.csv'
-RUTA_LINEAS_API      = 'data/entrada/lineas.csv'
-RUTA_CABECERA_SALIDA = 'data/salida/cabecera_erp.csv'
-RUTA_LINEAS_SALIDA   = 'data/salida/lineas_erp.csv'
+RUTA_CABECERA_API    = 'data/entrada/cabecera.csv' # que pasa si no existe este archivo? se cae el proceso?
+RUTA_LINEAS_API      = 'data/entrada/lineas.csv' # y esto en que sftp se va a insert
+RUTA_CABECERA_SALIDA = 'data/salida/cabecera_erp.csv' # y esto en que sftp se va a insertar?
+RUTA_LINEAS_SALIDA   = 'data/salida/lineas_erp.csv' #
 
 _ANO_ACTUAL = str(datetime.now().year)
 
@@ -510,16 +510,23 @@ def insertar_cabecera(df, conn):
                 ") VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                 (
                     nro,
+                    #limpieza de campos de texto y truncado a 200 chars en descripciones
                     limpiar(r.get('tipo_documento')       or r.get('Tipo Documento')),
+                    #limpieza de campos de texto y truncado a 200 chars en descripciones
                     limpiar(r.get('desc_tipo_documento')),
+                    #limpieza de campos de fecha: si vienen vacíos se reemplazan por None para que MySQL los guarde como NULL
                     limpiar(r.get('fecha_factura')        or r.get('Fecha Factura')),
                     limpiar(r.get('fecha_contable')       or r.get('Fecha Contable')),
+                    #limpieza de campos de texto y truncado a 200 chars en descripciones
                     limpiar(r.get('nro_proveedor')        or r.get('Nro Proveedor')),
                     limpiar(r.get('nombre_proveedor')     or r.get('Nombre Proveedor')),
+                    #limpieza de campos numéricos: si vienen vacíos se reemplazan por 0 para cumplir con el ERP
                     limpiar(r.get('importe_factura')      or r.get('Importe Factura'), 'num'),
+                    #Limpieza de campos de texto y truncado a 200 chars en descripciones
                     limpiar(r.get('div_factura')          or r.get('Div Factura')),
                     # limpiar() aplica [:200] automáticamente en campos de texto
                     limpiar(r.get('descripcion')          or r.get('Descripción') or r.get('Descripcion')),
+                    #Limpieza de campos de texto y truncado a 200 chars en descripciones
                     limpiar(r.get('nro_oc')               or r.get('Número OC') or r.get('Numero OC')),
                     limpiar(r.get('attribute_category')   or r.get('26 - ATTRIBUTE_CATEGORY')),
                     limpiar(r.get('attribute1')           or r.get('27 - ATTRIBUTE1')),
@@ -528,6 +535,7 @@ def insertar_cabecera(df, conn):
                     limpiar(r.get('attribute4')           or r.get('30 - ATTRIBUTE4')),
                     limpiar(r.get('attribute5')           or r.get('31 - ATTRIBUTE5')),
                     limpiar(r.get('attribute15')          or r.get('41 - ATTRIBUTE15')),
+                    # Limpieza de segmentos contables: si vienen vacíos se reemplazan por '0' para cumplir con el ERP
                     _seg_o_cero(r.get('seg1_compania')    or r.get('Seg1 Compania')),
                     _seg_o_cero(r.get('seg2_cuenta')      or r.get('Seg2 Cuenta')),
                     '00',

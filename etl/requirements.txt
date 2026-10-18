@@ -9,3 +9,4 @@ pandas>=2.0.0             # Manipulacion de DataFrames (CSVs)
 mysql-connector-python>=8.0.33  # Conexion a MySQL
 paramiko>=3.3.0           # Cliente SFTP para subir/bajar archivos del ERP
 schedule>=1.2.0           # Programador de tareas (cada 1 hora)
+psycopg2-binary>=2.9.9     # Conexion a PostgreSQL, usado por generar_datos_demo.py

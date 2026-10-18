@@ -1,4 +1,22 @@
 services:
+  db:
+    image: postgres:16-alpine
+    container_name: auxiliares-erp-db
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=demo_user
+      - POSTGRES_PASSWORD=demo_pass
+      - POSTGRES_DB=auxiliares_erp
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demo_user -d auxiliares_erp"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   app:
     container_name: next-app
     build: .
@@ -8,9 +26,15 @@ services:
       - .env
     environment:
       - CHOKIDAR_USEPOLLING=true
+    depends_on:
+      db:
+        condition: service_healthy
     volumes:
       - .:/app
       - /app/node_modules # Evita conflictos con dependencias
-      - /app/.next # Mantiene el cache de compilación en el host
-    command: pnpm run dev
+      - /app/.next # Mantiene el cache de compilacion en el host
+    command: sh -c "pnpm prisma migrate deploy && pnpm prisma db seed && pnpm run dev"
     restart: unless-stopped
+
+volumes:
+  db_data:

@@ -1,11 +1,9 @@
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { ReactNode } from "react";
+import { signOut } from "next-auth/react";
 import { 
   LayoutDashboard, 
-  FileText, 
-  AlertTriangle, 
-  Settings, 
   LogOut 
 } from "lucide-react";
 
@@ -17,16 +15,14 @@ interface AdminLayoutProps {
 export default function AdminLayout({ children, title }: AdminLayoutProps) {
   const router = useRouter();
 
+  // Las secciones Facturas/Errores/Control viven como pestañas dentro de /admin
+  // (ver src/pages/admin/index.tsx), por eso el menu lateral solo enlaza ahi.
   const menu = [
     { name: "Dashboard", path: "/admin", icon: LayoutDashboard },
-    { name: "Facturas", path: "/admin/facturas", icon: FileText },
-    { name: "Errores", path: "/admin/errores", icon: AlertTriangle },
-    { name: "Control ETL", path: "/admin/control", icon: Settings },
   ];
 
-  // MAQUETA: reemplaza signOut de next-auth
   const handleSignOut = () => {
-    router.push("/");
+    signOut({ callbackUrl: "/" });
   };
 
   return (

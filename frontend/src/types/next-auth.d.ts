@@ -5,15 +5,14 @@ declare module "next-auth" {
     user: {
       id: string;
       email: string;
-      rut?: string;
-      apiError?: string;
+      role?: string;
     } & DefaultSession["user"];
   }
 }
 
 declare module "next-auth/jwt" {
   interface JWT {
-    rut?: string;
-    apiError?: string;
+    id?: string;
+    role?: string;
   }
 }

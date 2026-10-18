@@ -1,11 +1,13 @@
 "use client";
 
 /**
- * DashboardETL.tsx — Panel de Gestión de Facturas TVN
- * VERSIÓN MAQUETA: sin backend, sin next-auth
+ * DashboardETL.tsx — Panel de Gestión de Facturas
+ * Conectado a la base de datos real via /api/* (datos ficticios creados por el seed)
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
+import { useSession, signOut } from "next-auth/react";
+import { useRouter } from "next/router";
 import AdminLayout from "@/layouts/AdminLayout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -25,44 +27,44 @@ import { Checkbox } from "@/components/ui/checkbox";
 import {
   LayoutDashboard, FileText, AlertCircle, RefreshCw,
   CheckCircle2, XCircle, Clock, Download, Search,
-  TrendingUp, TrendingDown, Zap,
+  TrendingUp, TrendingDown, Zap, LogOut,
 } from "lucide-react";
 
 type EstadoFactura = "APROBADO" | "RECHAZADO" | "PENDIENTE";
 
 interface Factura {
-  nro_factura: string;
-  nombre_proveedor: string;
-  importe_factura: number;
-  fecha_factura: string;
-  estado_flexfield: EstadoFactura;
-  descripcion_estado: string;
+  nroFactura: string;
+  nombreProveedor: string;
+  importeFactura: number;
+  fechaFactura: string;
+  estadoFlexfield: EstadoFactura;
+  descripcionEstado: string;
 }
 
 interface LineaFactura {
-  nro_linea: number;
+  nroLinea: number;
   descripcion: string;
-  monto_linea: number;
+  montoLinea: number;
 }
 
 interface ErrorETL {
-  nro_factura: string;
+  nroFactura: string;
   motivo: string;
   fecha: string;
 }
 
 interface Respuesta {
-  nro_factura: string;
-  estado_erp: string;
-  fecha_respuesta: string;
+  nroFactura: string;
+  estadoErp: string;
+  fechaRespuesta: string;
 }
 
 interface ControlETL {
-  id: number;
-  fecha_ejecucion: string;
+  id: string;
+  fechaEjecucion: string;
   estado: string;
-  registros_procesados: number;
-  duracion_ms: number;
+  registrosProcesados: number;
+  duracionMs: number;
 }
 
 interface Resumen {
@@ -80,68 +82,14 @@ interface Toast {
   tipo: "ok" | "error" | "info";
 }
 
-const MOCK_FACTURAS: Factura[] = [
-  { nro_factura: "F-0001", nombre_proveedor: "Boris Dimitri Lopez Jara",           importe_factura: 1_240_000, fecha_factura: "2024-03-01", estado_flexfield: "APROBADO",  descripcion_estado: "Procesado OK" },
-  { nro_factura: "F-0002", nombre_proveedor: "Juan Alfredo Irarrazaval Rodriguez",  importe_factura: 875_500,   fecha_factura: "2024-03-02", estado_flexfield: "PENDIENTE", descripcion_estado: "Esperando validación fiscal" },
-  { nro_factura: "F-0003", nombre_proveedor: "Oscar Ignacio Diaz Vargas",           importe_factura: 320_000,   fecha_factura: "2024-03-03", estado_flexfield: "RECHAZADO", descripcion_estado: "RUT no coincide con SII" },
-  { nro_factura: "F-0004", nombre_proveedor: "Sandra Del Pino Gonzalez",            importe_factura: 95_000,    fecha_factura: "2024-03-04", estado_flexfield: "APROBADO",  descripcion_estado: "Procesado OK" },
-  { nro_factura: "F-0005", nombre_proveedor: "Daniela Andrea Pino Ardissoni",       importe_factura: 2_100_000, fecha_factura: "2024-03-05", estado_flexfield: "APROBADO",  descripcion_estado: "Procesado OK" },
-  { nro_factura: "F-0006", nombre_proveedor: "Carlos Encina",                       importe_factura: 560_000,   fecha_factura: "2024-03-06", estado_flexfield: "PENDIENTE", descripcion_estado: "En revisión contable" },
-  { nro_factura: "F-0007", nombre_proveedor: "Romyna Cerda",                        importe_factura: 180_000,   fecha_factura: "2024-03-07", estado_flexfield: "RECHAZADO", descripcion_estado: "Monto no concuerda con OC" },
-  { nro_factura: "F-0008", nombre_proveedor: "Joan Marcel Higuera Salvo",           importe_factura: 750_000,   fecha_factura: "2024-03-08", estado_flexfield: "APROBADO",  descripcion_estado: "Procesado OK" },
-  { nro_factura: "F-0009", nombre_proveedor: "Juan Alfredo Irarrazaval Rodriguez",  importe_factura: 430_000,   fecha_factura: "2024-03-09", estado_flexfield: "PENDIENTE", descripcion_estado: "Esperando firma jefatura" },
-  { nro_factura: "F-0010", nombre_proveedor: "Boris Dimitri Lopez Jara",            importe_factura: 1_800_000, fecha_factura: "2024-03-10", estado_flexfield: "APROBADO",  descripcion_estado: "Procesado OK" },
-  { nro_factura: "F-0011", nombre_proveedor: "Juan Alfredo Irarrazaval Rodriguez",  importe_factura: 210_000,   fecha_factura: "2024-03-11", estado_flexfield: "APROBADO",  descripcion_estado: "Procesado OK" },
-  { nro_factura: "F-0012", nombre_proveedor: "Boris Dimitri Lopez Jara",            importe_factura: 390_000,   fecha_factura: "2024-03-12", estado_flexfield: "RECHAZADO", descripcion_estado: "Proveedor inhabilitado" },
-  { nro_factura: "F-0013", nombre_proveedor: "Boris Dimitri Lopez Jara",            importe_factura: 3_200_000, fecha_factura: "2024-03-13", estado_flexfield: "PENDIENTE", descripcion_estado: "Monto requiere segunda validación" },
-  { nro_factura: "F-0014", nombre_proveedor: "Boris Dimitri Lopez Jara",            importe_factura: 48_000,    fecha_factura: "2024-03-14", estado_flexfield: "APROBADO",  descripcion_estado: "Procesado OK" },
-  { nro_factura: "F-0015", nombre_proveedor: "Boris Dimitri Lopez Jara",            importe_factura: 670_000,   fecha_factura: "2024-03-15", estado_flexfield: "APROBADO",  descripcion_estado: "Procesado OK" },
-  { nro_factura: "F-0016", nombre_proveedor: "Carlos Encina",                       importe_factura: 1_450_000, fecha_factura: "2024-03-16", estado_flexfield: "PENDIENTE", descripcion_estado: "Verificación de contrato" },
-  { nro_factura: "F-0017", nombre_proveedor: "Romyna Cerda",                        importe_factura: 280_000,   fecha_factura: "2024-03-17", estado_flexfield: "APROBADO",  descripcion_estado: "Procesado OK" },
-  { nro_factura: "F-0018", nombre_proveedor: "Carlos Encina",                       importe_factura: 120_000,   fecha_factura: "2024-03-18", estado_flexfield: "RECHAZADO", descripcion_estado: "Factura duplicada" },
-  { nro_factura: "F-0019", nombre_proveedor: "Romyna Cerda",                        importe_factura: 950_000,   fecha_factura: "2024-03-19", estado_flexfield: "APROBADO",  descripcion_estado: "Procesado OK" },
-  { nro_factura: "F-0020", nombre_proveedor: "Romyna Cerda",                        importe_factura: 2_350_000, fecha_factura: "2024-03-20", estado_flexfield: "PENDIENTE", descripcion_estado: "En revisión gerencia" },
-];
-
-const calcularResumen = (facturas: Factura[]): Resumen => ({
-  total_facturas:    facturas.length,
-  aprobadas:         facturas.filter(f => f.estado_flexfield === "APROBADO").length,
-  rechazadas:        facturas.filter(f => f.estado_flexfield === "RECHAZADO").length,
-  pendientes:        facturas.filter(f => f.estado_flexfield === "PENDIENTE").length,
-  con_respuesta_erp: facturas.filter(f => f.estado_flexfield === "APROBADO").length - 3,
-  total_monto:       facturas.reduce((s, f) => s + f.importe_factura, 0),
+const calcularResumen = (facturas: Factura[], conRespuestaErp: number): Resumen => ({
+  total_facturas: facturas.length,
+  aprobadas: facturas.filter(f => f.estadoFlexfield === "APROBADO").length,
+  rechazadas: facturas.filter(f => f.estadoFlexfield === "RECHAZADO").length,
+  pendientes: facturas.filter(f => f.estadoFlexfield === "PENDIENTE").length,
+  con_respuesta_erp: conRespuestaErp,
+  total_monto: facturas.reduce((s, f) => s + f.importeFactura, 0),
 });
-
-const mockLineas = (nro: string): LineaFactura[] => [
-  { nro_linea: 1, descripcion: "Servicio principal — " + nro, monto_linea: 500_000 },
-  { nro_linea: 2, descripcion: "Materiales asociados",        monto_linea: 230_000 },
-  { nro_linea: 3, descripcion: "IVA (19%)",                   monto_linea: 138_700 },
-];
-
-const MOCK_ERRORES: ErrorETL[] = [
-  { nro_factura: "F-0003", motivo: "RUT no coincide con SII",         fecha: "2024-03-03" },
-  { nro_factura: "F-0007", motivo: "Monto no concuerda con OC",       fecha: "2024-03-07" },
-  { nro_factura: "F-0012", motivo: "Proveedor inhabilitado en SII",   fecha: "2024-03-12" },
-  { nro_factura: "F-0018", motivo: "Factura duplicada en el sistema", fecha: "2024-03-18" },
-];
-
-const MOCK_RESPUESTAS: Respuesta[] = [
-  { nro_factura: "F-0001", estado_erp: "CONTABILIZADO", fecha_respuesta: "2024-03-02" },
-  { nro_factura: "F-0004", estado_erp: "CONTABILIZADO", fecha_respuesta: "2024-03-05" },
-  { nro_factura: "F-0005", estado_erp: "CONTABILIZADO", fecha_respuesta: "2024-03-06" },
-  { nro_factura: "F-0008", estado_erp: "EN_PROCESO",    fecha_respuesta: "2024-03-09" },
-  { nro_factura: "F-0010", estado_erp: "CONTABILIZADO", fecha_respuesta: "2024-03-11" },
-  { nro_factura: "F-0014", estado_erp: "CONTABILIZADO", fecha_respuesta: "2024-03-15" },
-  { nro_factura: "F-0019", estado_erp: "REVISION_ERP",  fecha_respuesta: "2024-03-20" },
-];
-
-const MOCK_CONTROL: ControlETL[] = [
-  { id: 1, fecha_ejecucion: "2024-03-20 08:00", estado: "EXITOSO",     registros_procesados: 20, duracion_ms: 1234 },
-  { id: 2, fecha_ejecucion: "2024-03-19 08:00", estado: "EXITOSO",     registros_procesados: 18, duracion_ms: 980  },
-  { id: 3, fecha_ejecucion: "2024-03-18 08:00", estado: "CON_ERRORES", registros_procesados: 15, duracion_ms: 2100 },
-  { id: 4, fecha_ejecucion: "2024-03-17 08:00", estado: "EXITOSO",     registros_procesados: 22, duracion_ms: 1100 },
-  { id: 5, fecha_ejecucion: "2024-03-16 08:00", estado: "FALLIDO",     registros_procesados: 0,  duracion_ms: 300  },
-];
 
 const useContadorAnimado = (valor: number, duracion = 1000) => {
   const [count, setCount] = useState(0);
@@ -184,11 +132,14 @@ const EstadoBadge = ({ estado }: { estado: EstadoFactura }) => {
 };
 
 export default function DashboardETL() {
+  const { status } = useSession();
+  const router = useRouter();
+
   const [facturas,    setFacturas]    = useState<Factura[]>([]);
   const [errores,     setErrores]     = useState<ErrorETL[]>([]);
   const [respuestas,  setRespuestas]  = useState<Respuesta[]>([]);
   const [control,     setControl]     = useState<ControlETL[]>([]);
-  const [resumen,     setResumen]     = useState<Resumen>(calcularResumen(MOCK_FACTURAS));
+  const [resumen,     setResumen]     = useState<Resumen>({ total_facturas: 0, aprobadas: 0, rechazadas: 0, pendientes: 0, con_respuesta_erp: 0, total_monto: 0 });
   const [tab,            setTab]            = useState<"facturas"|"errores"|"respuestas"|"control">("facturas");
   const [cargando,       setCargando]       = useState(true);
   const [buscar,         setBuscar]         = useState("");
@@ -199,26 +150,11 @@ export default function DashboardETL() {
   const [facturaActual,  setFacturaActual]  = useState("");
   const [lineas,         setLineas]         = useState<LineaFactura[]>([]);
   const [toasts,         setToasts]         = useState<Toast[]>([]);
-
-  // ── FIX HYDRATION ──────────────────────────────────────────────────────────
-  // new Date() produce valores distintos en servidor y cliente → error de hydration.
-  // Solución: inicializar como string vacío y asignar la hora solo en useEffect
-  // (que solo corre en el cliente, nunca en SSR).
   const [horaActualizacion, setHoraActualizacion] = useState<string>("");
-  useEffect(() => {
-    setHoraActualizacion(new Date().toLocaleTimeString("es-CL"));
-  }, []);
-  // ──────────────────────────────────────────────────────────────────────────
 
   useEffect(() => {
-    const t = setTimeout(() => { setFacturas(MOCK_FACTURAS); setCargando(false); }, 900);
-    return () => clearTimeout(t);
-  }, []);
-
-  useEffect(() => { setResumen(calcularResumen(facturas)); }, [facturas]);
-
-  const fmt = (n: number | undefined) =>
-    n !== undefined ? Number(n).toLocaleString("es-CL") : "—";
+    if (status === "unauthenticated") router.push("/");
+  }, [status, router]);
 
   const mostrarToast = (mensaje: string, tipo: Toast["tipo"] = "ok") => {
     const id = Date.now();
@@ -226,57 +162,84 @@ export default function DashboardETL() {
     setTimeout(() => setToasts(prev => prev.filter(t => t.id !== id)), 3500);
   };
 
+  const cargarFacturas = useCallback(async () => {
+    setCargando(true);
+    try {
+      const [resFacturas, resRespuestas] = await Promise.all([
+        fetch("/api/facturas"),
+        fetch("/api/respuestas"),
+      ]);
+      const dataFacturas: Factura[] = await resFacturas.json();
+      const dataRespuestas: Respuesta[] = await resRespuestas.json();
+      setFacturas(dataFacturas);
+      setRespuestas(dataRespuestas);
+      setResumen(calcularResumen(dataFacturas, dataRespuestas.length));
+      setHoraActualizacion(new Date().toLocaleTimeString("es-CL"));
+    } catch {
+      mostrarToast("No se pudieron cargar los datos", "error");
+    } finally {
+      setCargando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (status === "authenticated") cargarFacturas();
+  }, [status, cargarFacturas]);
+
+  const fmt = (n: number | undefined) =>
+    n !== undefined ? Number(n).toLocaleString("es-CL") : "—";
+
   const facturasFiltradas = facturas.filter(f => {
     const matchTexto = buscar === "" ||
-      f.nro_factura.toLowerCase().includes(buscar.toLowerCase()) ||
-      f.nombre_proveedor.toLowerCase().includes(buscar.toLowerCase());
-    const matchEstado = filtroEstado === "TODOS" || f.estado_flexfield === filtroEstado;
+      f.nroFactura.toLowerCase().includes(buscar.toLowerCase()) ||
+      f.nombreProveedor.toLowerCase().includes(buscar.toLowerCase());
+    const matchEstado = filtroEstado === "TODOS" || f.estadoFlexfield === filtroEstado;
     return matchTexto && matchEstado;
   });
 
   const procesarEnMasa = async (nuevoEstado: EstadoFactura) => {
     if (!confirm(`¿Marcar ${seleccionadas.length} facturas como ${nuevoEstado}?`)) return;
     setCargandoAccion(true);
-    await new Promise(r => setTimeout(r, 1000));
-    setFacturas(prev =>
-      prev.map(f =>
-        seleccionadas.includes(f.nro_factura)
-          ? { ...f, estado_flexfield: nuevoEstado, descripcion_estado: nuevoEstado === "APROBADO" ? "Aprobado manualmente" : "Rechazado manualmente" }
-          : f
-      )
-    );
-    setSeleccionadas([]);
-    setCargandoAccion(false);
-    mostrarToast(`${seleccionadas.length} facturas marcadas como ${nuevoEstado}`, nuevoEstado === "APROBADO" ? "ok" : "error");
+    try {
+      const res = await fetch("/api/facturas/actualizar-estado", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nroFacturas: seleccionadas, nuevoEstado }),
+      });
+      if (!res.ok) throw new Error();
+      await cargarFacturas();
+      setSeleccionadas([]);
+      mostrarToast(`Facturas marcadas como ${nuevoEstado}`, nuevoEstado === "APROBADO" ? "ok" : "error");
+    } catch {
+      mostrarToast("No se pudo actualizar el estado", "error");
+    } finally {
+      setCargandoAccion(false);
+    }
   };
 
-  const verLineas = (nro: string) => {
+  const verLineas = async (nro: string) => {
     setFacturaActual(nro);
     setLineas([]);
     setModalOpen(true);
-    setTimeout(() => setLineas(mockLineas(nro)), 400);
+    const res = await fetch(`/api/facturas/${nro}/lineas`);
+    if (res.ok) setLineas(await res.json());
   };
 
-  const cargarTab = (t: typeof tab) => {
+  const cargarTab = async (t: typeof tab) => {
     setTab(t);
-    if (t === "errores"    && !errores.length)   setTimeout(() => setErrores(MOCK_ERRORES),       300);
-    if (t === "respuestas" && !respuestas.length) setTimeout(() => setRespuestas(MOCK_RESPUESTAS), 300);
-    if (t === "control"    && !control.length)    setTimeout(() => setControl(MOCK_CONTROL),       300);
-  };
-
-  const actualizarDatos = () => {
-    setCargando(true);
-    setTimeout(() => {
-      setFacturas(MOCK_FACTURAS);
-      setCargando(false);
-      setHoraActualizacion(new Date().toLocaleTimeString("es-CL"));
-      mostrarToast("Datos actualizados");
-    }, 800);
+    if (t === "errores" && !errores.length) {
+      const res = await fetch("/api/errores");
+      if (res.ok) setErrores(await res.json());
+    }
+    if (t === "control" && !control.length) {
+      const res = await fetch("/api/control");
+      if (res.ok) setControl(await res.json());
+    }
   };
 
   const exportarCSV = () => {
     if (!facturasFiltradas.length) return;
-    const cols: (keyof Factura)[] = ["nro_factura","nombre_proveedor","importe_factura","fecha_factura","estado_flexfield","descripcion_estado"];
+    const cols: (keyof Factura)[] = ["nroFactura","nombreProveedor","importeFactura","fechaFactura","estadoFlexfield","descripcionEstado"];
     const blob = new Blob(
       ["\uFEFF" + [cols.join(";"), ...facturasFiltradas.map(f => cols.map(c => String(f[c] ?? "")).join(";"))].join("\n")],
       { type: "text/csv;charset=utf-8;" }
@@ -289,9 +252,12 @@ export default function DashboardETL() {
     mostrarToast("CSV exportado exitosamente", "info");
   };
 
+  if (status === "loading") {
+    return <div className="min-h-screen flex items-center justify-center text-gray-400">Cargando sesión...</div>;
+  }
+
   return (
-    <AdminLayout title="Gestión de facturas y procesos contables TVN"
-    >
+    <AdminLayout title="Gestión de facturas y procesos contables">
       <div className="min-h-screen bg-gradient-to-br from-slate-50 to-gray-100 font-sans">
         {/* TOASTS */}
         <div className="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
@@ -305,23 +271,22 @@ export default function DashboardETL() {
         {/* HEADER */}
         <header className="bg-white border-b shadow-sm sticky top-0 z-40">
           <div className="flex justify-between items-center px-6 py-3">
-            <div className="flex items-center gap-4">
-              <img src="/TVN_Logo_Rojo.svg" className="h-8 transition-transform hover:scale-105" alt="Logo TVN" onError={e => { (e.target as HTMLImageElement).style.display = "none"; }} />
-              <div>
-                <h1 className="font-bold text-red-600 text-lg leading-tight">Rendiciones</h1>
-                <p className="text-xs text-gray-400">Panel de gestión contable</p>
-              </div>
+            <div>
+              <h1 className="font-bold text-red-600 text-lg leading-tight">Rendiciones</h1>
+              <p className="text-xs text-gray-400">Panel de gestión contable — datos ficticios</p>
             </div>
             <div className="flex items-center gap-3">
-              {/* Renderizado condicional: evita mismatch SSR/cliente */}
               {horaActualizacion && (
                 <span className="text-xs text-gray-400 hidden md:block">
                   Última actualización: {horaActualizacion}
                 </span>
               )}
-              <Button className="bg-red-600 hover:bg-red-700 text-white gap-2 transition-all hover:shadow-md active:scale-95" disabled={cargando} onClick={actualizarDatos}>
+              <Button className="bg-red-600 hover:bg-red-700 text-white gap-2" disabled={cargando} onClick={cargarFacturas}>
                 <RefreshCw className={`w-4 h-4 ${cargando ? "animate-spin" : ""}`} />
                 Actualizar
+              </Button>
+              <Button variant="outline" className="gap-2" onClick={() => signOut({ callbackUrl: "/" })}>
+                <LogOut className="w-4 h-4" /> Salir
               </Button>
             </div>
           </div>
@@ -363,13 +328,13 @@ export default function DashboardETL() {
                 <Download className="w-4 h-4" /> Exportar CSV
               </Button>
               {seleccionadas.length > 0 && (
-                <div className="flex gap-2 ml-auto animate-in fade-in zoom-in duration-200">
+                <div className="flex gap-2 ml-auto">
                   <span className="text-xs text-gray-500 self-center">{seleccionadas.length} seleccionada(s)</span>
-                  <Button className="bg-green-600 hover:bg-green-700 text-white gap-1 active:scale-95 transition-all" onClick={() => procesarEnMasa("APROBADO")} disabled={cargandoAccion}>
+                  <Button className="bg-green-600 hover:bg-green-700 text-white gap-1" onClick={() => procesarEnMasa("APROBADO")} disabled={cargandoAccion}>
                     {cargandoAccion ? <RefreshCw className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
                     Aprobar ({seleccionadas.length})
                   </Button>
-                  <Button variant="destructive" onClick={() => procesarEnMasa("RECHAZADO")} disabled={cargandoAccion} className="gap-1 active:scale-95 transition-all">
+                  <Button variant="destructive" onClick={() => procesarEnMasa("RECHAZADO")} disabled={cargandoAccion} className="gap-1">
                     {cargandoAccion ? <RefreshCw className="w-3 h-3 animate-spin" /> : <XCircle className="w-3 h-3" />}
                     Rechazar
                   </Button>
@@ -381,7 +346,7 @@ export default function DashboardETL() {
                 <TableHeader className="bg-gray-50">
                   <TableRow>
                     <TableHead className="w-10">
-                      <Checkbox checked={facturasFiltradas.length > 0 && seleccionadas.length === facturasFiltradas.length} onCheckedChange={checked => setSeleccionadas(checked ? facturasFiltradas.map(f => f.nro_factura) : [])} aria-label="Seleccionar todas" />
+                      <Checkbox checked={facturasFiltradas.length > 0 && seleccionadas.length === facturasFiltradas.length} onCheckedChange={checked => setSeleccionadas(checked ? facturasFiltradas.map(f => f.nroFactura) : [])} aria-label="Seleccionar todas" />
                     </TableHead>
                     <TableHead>Factura</TableHead>
                     <TableHead>Proveedor</TableHead>
@@ -396,20 +361,20 @@ export default function DashboardETL() {
                     ? Array.from({ length: 6 }).map((_, i) => <SkeletonRow key={i} />)
                     : facturasFiltradas.length === 0
                       ? <TableRow><TableCell colSpan={7} className="text-center py-12 text-gray-400">No se encontraron facturas con los filtros aplicados.</TableCell></TableRow>
-                      : facturasFiltradas.map((f, idx) => {
-                        const isSelected = seleccionadas.includes(f.nro_factura);
+                      : facturasFiltradas.map((f) => {
+                        const isSelected = seleccionadas.includes(f.nroFactura);
                         return (
-                          <TableRow key={f.nro_factura} style={{ animationDelay: `${idx * 40}ms` }} className={`animate-in fade-in slide-in-from-bottom-1 duration-300 transition-colors hover:bg-slate-50 ${isSelected ? "bg-red-50 hover:bg-red-50" : ""}`}>
+                          <TableRow key={f.nroFactura} className={`transition-colors hover:bg-slate-50 ${isSelected ? "bg-red-50 hover:bg-red-50" : ""}`}>
                             <TableCell>
-                              <Checkbox checked={isSelected} onCheckedChange={checked => setSeleccionadas(prev => checked ? [...prev, f.nro_factura] : prev.filter(id => id !== f.nro_factura))} />
+                              <Checkbox checked={isSelected} onCheckedChange={checked => setSeleccionadas(prev => checked ? [...prev, f.nroFactura] : prev.filter(id => id !== f.nroFactura))} />
                             </TableCell>
-                            <TableCell className="font-mono font-medium text-sm">{f.nro_factura}</TableCell>
-                            <TableCell className="max-w-[180px] truncate text-sm" title={f.nombre_proveedor}>{f.nombre_proveedor}</TableCell>
-                            <TableCell className="text-right font-semibold tabular-nums">${fmt(f.importe_factura)}</TableCell>
-                            <TableCell className="text-gray-500 text-sm">{f.fecha_factura}</TableCell>
-                            <TableCell><EstadoBadge estado={f.estado_flexfield} /></TableCell>
+                            <TableCell className="font-mono font-medium text-sm">{f.nroFactura}</TableCell>
+                            <TableCell className="max-w-[180px] truncate text-sm" title={f.nombreProveedor}>{f.nombreProveedor}</TableCell>
+                            <TableCell className="text-right font-semibold tabular-nums">${fmt(f.importeFactura)}</TableCell>
+                            <TableCell className="text-gray-500 text-sm">{new Date(f.fechaFactura).toLocaleDateString("es-CL")}</TableCell>
+                            <TableCell><EstadoBadge estado={f.estadoFlexfield} /></TableCell>
                             <TableCell>
-                              <Button size="sm" variant="ghost" className="text-blue-600 hover:text-blue-700 hover:bg-blue-50 text-xs" onClick={() => verLineas(f.nro_factura)}>Ver detalle</Button>
+                              <Button size="sm" variant="ghost" className="text-blue-600 hover:text-blue-700 hover:bg-blue-50 text-xs" onClick={() => verLineas(f.nroFactura)}>Ver detalle</Button>
                             </TableCell>
                           </TableRow>
                         );
@@ -429,10 +394,10 @@ export default function DashboardETL() {
                 <TableHeader className="bg-red-50"><TableRow><TableHead>Factura</TableHead><TableHead>Motivo del error</TableHead><TableHead>Fecha</TableHead></TableRow></TableHeader>
                 <TableBody>
                   {errores.length === 0 ? Array.from({ length: 3 }).map((_, i) => <SkeletonRow key={i} />) : errores.map((e, idx) => (
-                    <TableRow key={idx} style={{ animationDelay: `${idx * 60}ms` }} className="animate-in fade-in duration-300">
-                      <TableCell className="font-mono">{e.nro_factura}</TableCell>
+                    <TableRow key={idx}>
+                      <TableCell className="font-mono">{e.nroFactura}</TableCell>
                       <TableCell><span className="flex items-center gap-2 text-red-600"><AlertCircle className="w-4 h-4 flex-shrink-0" />{e.motivo}</span></TableCell>
-                      <TableCell className="text-gray-500">{e.fecha}</TableCell>
+                      <TableCell className="text-gray-500">{new Date(e.fecha).toLocaleDateString("es-CL")}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -449,12 +414,12 @@ export default function DashboardETL() {
                 <TableHeader className="bg-blue-50"><TableRow><TableHead>Factura</TableHead><TableHead>Estado en ERP</TableHead><TableHead>Fecha respuesta</TableHead></TableRow></TableHeader>
                 <TableBody>
                   {respuestas.length === 0 ? Array.from({ length: 3 }).map((_, i) => <SkeletonRow key={i} />) : respuestas.map((r, idx) => (
-                    <TableRow key={idx} style={{ animationDelay: `${idx * 60}ms` }} className="animate-in fade-in duration-300">
-                      <TableCell className="font-mono">{r.nro_factura}</TableCell>
+                    <TableRow key={idx}>
+                      <TableCell className="font-mono">{r.nroFactura}</TableCell>
                       <TableCell>
-                        <span className={`px-2 py-1 rounded text-xs font-bold ${r.estado_erp === "CONTABILIZADO" ? "bg-green-100 text-green-700" : r.estado_erp === "REVISION_ERP" ? "bg-amber-100 text-amber-700" : "bg-blue-100 text-blue-700"}`}>{r.estado_erp}</span>
+                        <span className={`px-2 py-1 rounded text-xs font-bold ${r.estadoErp === "CONTABILIZADO" ? "bg-green-100 text-green-700" : r.estadoErp === "REVISION_ERP" ? "bg-amber-100 text-amber-700" : "bg-blue-100 text-blue-700"}`}>{r.estadoErp}</span>
                       </TableCell>
-                      <TableCell className="text-gray-500">{r.fecha_respuesta}</TableCell>
+                      <TableCell className="text-gray-500">{new Date(r.fechaRespuesta).toLocaleDateString("es-CL")}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -470,10 +435,10 @@ export default function DashboardETL() {
               <Table>
                 <TableHeader className="bg-purple-50"><TableRow><TableHead>ID</TableHead><TableHead>Fecha ejecución</TableHead><TableHead>Estado</TableHead><TableHead className="text-right">Registros</TableHead><TableHead className="text-right">Duración</TableHead></TableRow></TableHeader>
                 <TableBody>
-                  {control.length === 0 ? Array.from({ length: 3 }).map((_, i) => <SkeletonRow key={i} />) : control.map((c, idx) => (
-                    <TableRow key={c.id} style={{ animationDelay: `${idx * 60}ms` }} className="animate-in fade-in duration-300">
-                      <TableCell className="font-mono text-gray-400">#{c.id}</TableCell>
-                      <TableCell>{c.fecha_ejecucion}</TableCell>
+                  {control.length === 0 ? Array.from({ length: 3 }).map((_, i) => <SkeletonRow key={i} />) : control.map((c) => (
+                    <TableRow key={c.id}>
+                      <TableCell className="font-mono text-gray-400 text-xs">{c.id.slice(0,8)}</TableCell>
+                      <TableCell>{new Date(c.fechaEjecucion).toLocaleString("es-CL")}</TableCell>
                       <TableCell>
                         <span className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-bold w-fit ${c.estado === "EXITOSO" ? "bg-green-100 text-green-700" : c.estado === "FALLIDO" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>
                           {c.estado === "EXITOSO" && <CheckCircle2 className="w-3 h-3" />}
@@ -482,8 +447,8 @@ export default function DashboardETL() {
                           {c.estado}
                         </span>
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">{c.registros_procesados}</TableCell>
-                      <TableCell className="text-right tabular-nums text-gray-500">{c.duracion_ms} ms</TableCell>
+                      <TableCell className="text-right tabular-nums">{c.registrosProcesados}</TableCell>
+                      <TableCell className="text-right tabular-nums text-gray-500">{c.duracionMs} ms</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -512,11 +477,11 @@ export default function DashboardETL() {
                         <TableCell><div className="h-4 bg-gray-200 rounded w-16 ml-auto" /></TableCell>
                       </TableRow>
                     ))
-                    : lineas.map((l, idx) => (
-                      <TableRow key={l.nro_linea} style={{ animationDelay: `${idx * 80}ms` }} className="animate-in fade-in duration-300">
-                        <TableCell className="text-gray-400 font-mono">{l.nro_linea}</TableCell>
+                    : lineas.map((l) => (
+                      <TableRow key={l.nroLinea}>
+                        <TableCell className="text-gray-400 font-mono">{l.nroLinea}</TableCell>
                         <TableCell>{l.descripcion}</TableCell>
-                        <TableCell className="text-right font-bold tabular-nums">${fmt(l.monto_linea)}</TableCell>
+                        <TableCell className="text-right font-bold tabular-nums">${fmt(l.montoLinea)}</TableCell>
                       </TableRow>
                     ))}
                 </TableBody>
@@ -525,7 +490,7 @@ export default function DashboardETL() {
             {lineas.length > 0 && (
               <div className="flex justify-between items-center pt-2 border-t text-sm font-bold">
                 <span>Total</span>
-                <span className="text-red-600 text-base">${fmt(lineas.reduce((s, l) => s + l.monto_linea, 0))}</span>
+                <span className="text-red-600 text-base">${fmt(lineas.reduce((s, l) => s + l.montoLinea, 0))}</span>
               </div>
             )}
           </DialogContent>
@@ -556,7 +521,7 @@ function KPICards({ resumen, fmt }: { resumen: Resumen; fmt: (n: number) => stri
       {cards.map((c, i) => {
         const Icon = c.icon;
         return (
-          <Card key={i} style={{ animationDelay: `${i * 80}ms` }} className={`animate-in fade-in zoom-in-95 duration-500 border ${c.border} hover:shadow-lg transition-all duration-300 hover:-translate-y-1 cursor-default`}>
+          <Card key={i} className={`border ${c.border} hover:shadow-lg transition-all duration-300 hover:-translate-y-1 cursor-default`}>
             <CardContent className={`pt-4 pb-3 ${c.bg} rounded-xl flex flex-col gap-2`}>
               <div className="flex justify-between items-start">
                 <span className="text-xs text-gray-500 font-medium leading-tight">{c.label}</span>

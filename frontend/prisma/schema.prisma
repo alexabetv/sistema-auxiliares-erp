@@ -1,13 +1,80 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Get a free hosted Postgres database in seconds: `npx create-db`
+// Prisma schema - Sistema Auxiliares ERP (version demo con datos ficticios)
+// Motor: PostgreSQL (funciona igual en local con Docker y en la nube con Railway)
 
 generator client {
-  provider = "prisma-client"
+  provider = "prisma-client-js"
   output   = "../src/generated/prisma"
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum EstadoFactura {
+  APROBADO
+  RECHAZADO
+  PENDIENTE
+}
+
+enum Role {
+  admin
+  viewer
+}
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  password  String // hash bcrypt, nunca texto plano
+  role      Role     @default(admin)
+  createdAt DateTime @default(now())
+}
+
+model Factura {
+  id                 String         @id @default(cuid())
+  nroFactura         String         @unique
+  nombreProveedor    String
+  importeFactura     Float
+  fechaFactura       DateTime
+  estadoFlexfield    EstadoFactura  @default(PENDIENTE)
+  descripcionEstado  String
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  lineas             LineaFactura[]
+}
+
+model LineaFactura {
+  id          String  @id @default(cuid())
+  nroLinea    Int
+  descripcion String
+  montoLinea  Float
+  factura     Factura @relation(fields: [facturaId], references: [id], onDelete: Cascade)
+  facturaId   String
+}
+
+model ErrorETL {
+  id         String   @id @default(cuid())
+  nroFactura String
+  motivo     String
+  fecha      DateTime @default(now())
+
+  @@index([nroFactura])
+}
+
+model RespuestaERP {
+  id             String   @id @default(cuid())
+  nroFactura     String
+  estadoErp      String
+  fechaRespuesta DateTime @default(now())
+
+  @@index([nroFactura])
+}
+
+model ControlETL {
+  id                  String   @id @default(cuid())
+  fechaEjecucion      DateTime @default(now())
+  estado              String
+  registrosProcesados Int
+  duracionMs          Int
 }
