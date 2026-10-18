@@ -84,11 +84,6 @@ export function AppSidebar() {
                 <span className="text-sm font-medium">
                   {session?.user?.name || "Usuario"}
                 </span>
-                {session?.user?.rut && (
-                  <span className="text-xs text-gray-500 truncate">
-                    RUT: {session.user.rut}
-                  </span>
-                )}
               </div>
               <ChevronUp className="ml-auto" />
             </SidebarMenuButton>
