@@ -21,6 +21,13 @@ enum EstadoFactura {
 enum Role {
   admin
   viewer
+  rendidor // trabajador que rinde gastos: solo ve y crea sus propias rendiciones
+}
+
+enum EstadoRendicionPortal {
+  ENVIADA // creada en el portal; el ETL la toma en su siguiente corrida
+  PROCESADA // el ETL ya la valido y la publico como Factura
+  ANULADA // el rendidor la anulo antes de que el ETL la procesara
 }
 
 model User {
@@ -30,6 +37,75 @@ model User {
   password  String // hash bcrypt, nunca texto plano
   role      Role     @default(admin)
   createdAt DateTime @default(now())
+
+  // Solo rendidores: RUT del trabajador (vincula la cuenta con sus documentos)
+  rut              String?     @unique
+  trabajador       Trabajador? @relation(fields: [rut], references: [rut])
+  activo           Boolean     @default(true)
+  debeCambiarClave Boolean     @default(false) // contrasena temporal entregada por el admin
+  ultimoAcceso     DateTime?
+  rendiciones      RendicionPortal[]
+}
+
+// Maestro de trabajadores (ficticio). Al crear la cuenta de un rendidor, el
+// admin solo ingresa correo + RUT y el resto de los datos sale de aqui.
+model Trabajador {
+  rut         String  @id
+  nombre      String
+  correo      String  @unique
+  cargo       String
+  area        String
+  centroCosto String
+  usuario     User?
+}
+
+// Combinaciones contables vigentes, publicadas por el ETL desde su catalogo
+// (etl/data/maestros/flexfield_combinaciones.csv). Las usa el formulario.
+model CombinacionContable {
+  compania    String
+  cuenta      String
+  centroCosto String
+  vigente     Boolean
+
+  @@id([compania, cuenta, centroCosto])
+}
+
+// Rendicion ingresada en el portal. El ETL la lee como un sistema de origen
+// mas (igual que Rinde Gastos) y la valida con las mismas reglas.
+model RendicionPortal {
+  id             String                @id @default(cuid())
+  numero         Int                   @unique @default(autoincrement()) // -> "WEB-00001"
+  usuario        User                  @relation(fields: [usuarioId], references: [id])
+  usuarioId      String
+  rut            String
+  nombre         String
+  fechaDocumento DateTime
+  descripcion    String
+  anticipo       String?
+  total          Float
+  estado         EstadoRendicionPortal @default(ENVIADA)
+  creadaEn       DateTime              @default(now())
+  procesadaEn    DateTime?
+  lineas         LineaRendicionPortal[]
+
+  @@index([rut])
+}
+
+model LineaRendicionPortal {
+  id             String          @id @default(cuid())
+  rendicion      RendicionPortal @relation(fields: [rendicionId], references: [id], onDelete: Cascade)
+  rendicionId    String
+  nroLinea       Int
+  fecha          DateTime
+  tipoGasto      String
+  cuenta         String
+  centroCosto    String
+  descripcion    String
+  nroComprobante String
+  conIva         Boolean
+  neto           Float
+  iva            Float
+  total          Float
 }
 
 model Factura {
@@ -40,9 +116,12 @@ model Factura {
   fechaFactura       DateTime
   estadoFlexfield    EstadoFactura  @default(PENDIENTE)
   descripcionEstado  String
+  rutRendidor        String? // lo escribe el ETL; permite mostrar a cada rendidor solo lo suyo
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
   lineas             LineaFactura[]
+
+  @@index([rutRendidor])
 }
 
 model LineaFactura {

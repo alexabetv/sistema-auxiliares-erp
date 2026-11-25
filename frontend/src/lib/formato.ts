@@ -2,7 +2,10 @@
 export const pesos = (n: number | null | undefined) =>
   n === null || n === undefined || Number.isNaN(n) ? "—" : `$${Math.round(n).toLocaleString("es-CL")}`;
 
-export const fecha = (iso: string) => new Date(iso).toLocaleDateString("es-CL");
+// Fechas de documento (sin hora): el ETL las guarda a medianoche y llegan como
+// "2026-10-18T00:00:00.000Z". Se formatean en UTC; con la zona local de Chile
+// (UTC-3) se mostraba el dia anterior (17-10-2026).
+export const fecha = (iso: string) => new Date(iso).toLocaleDateString("es-CL", { timeZone: "UTC" });
 
 export const fechaHora = (iso: string) =>
   new Date(iso).toLocaleString("es-CL", { dateStyle: "medium", timeStyle: "short" });

@@ -29,12 +29,18 @@ export default function Login() {
     setCargando(false);
 
     if (res?.error) {
-      setError("Correo o contraseña incorrectos.");
+      setError(
+        res.error === "CuentaDesactivada"
+          ? "Tu cuenta está desactivada. Pide al administrador que la reactive."
+          : "Correo o contraseña incorrectos.",
+      );
       return;
     }
 
-    const callbackUrl = (router.query.callbackUrl as string) || "/admin";
-    router.push(callbackUrl);
+    // Solo rutas internas (evita redirecciones a otros sitios). El middleware
+    // lleva a cada rol a su seccion: panel (/admin) o portal (/portal).
+    const destino = router.query.callbackUrl as string | undefined;
+    router.push(destino && destino.startsWith("/") && !destino.startsWith("//") ? destino : "/admin");
   };
 
   return (
@@ -45,7 +51,7 @@ export default function Login() {
           <div className="flex flex-col items-center space-y-4">
             <AuxErpLogo size="lg" />
             <p className="text-sm text-gray-500 font-medium">
-              Sistema de gestion de facturas (demo con datos ficticios)
+              Rendiciones de gastos de Empresa Demo S.A. (datos ficticios)
             </p>
           </div>
         </div>
@@ -56,7 +62,7 @@ export default function Login() {
             <div className="space-y-2 text-center">
               <h1 className="text-3xl font-bold tracking-tight">Iniciar sesión</h1>
               <p className="text-muted-foreground">
-                Panel de gestión de facturas y procesos contables
+                Contabilidad: panel de gestión · Trabajadores: portal de rendiciones
               </p>
               <span className="inline-block mt-1 px-2 py-0.5 bg-blue-100 text-blue-700 text-xs font-semibold rounded">
                 Entorno de demostración — datos ficticios
@@ -70,7 +76,7 @@ export default function Login() {
                   id="email"
                   type="email"
                   autoComplete="email"
-                  placeholder="admin@demo.local"
+                  placeholder="nombre.apellido@demo.local"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
@@ -105,7 +111,7 @@ export default function Login() {
             </Button>
 
             <p className="text-xs text-gray-400 text-center">
-              Usuario de prueba: definido en las variables SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD
+              Ingresa con el correo de la empresa. Si es tu primer ingreso, usa la contraseña temporal que te entregó Contabilidad.
             </p>
 
             <footer className="pt-4 text-xs text-gray-400 text-center">

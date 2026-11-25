@@ -25,9 +25,15 @@ trabajo con su propio dinero. Cubre dos tipos de documento:
 | Solicitud de fondo | `SOL-` | Dinero entregado por adelantado (anticipo) a una persona |
 | Rendición de gastos | `REND-` | Detalle de los gastos realizados, que puede descontar un anticipo `SOL-` |
 
-Las rendiciones se registran en la plataforma de rendiciones y el proceso
-automático (ETL) las revisa antes de enviarlas al ERP. Un documento solo llega a
-la contabilidad si supera las revisiones de esta política.
+Las rendiciones se registran en la plataforma de rendiciones o en el **portal
+del trabajador** del panel (con un número `WEB-`). En ambos casos, el proceso
+automático (ETL) las revisa con las mismas reglas antes de enviarlas al ERP. Un
+documento solo llega a la contabilidad si supera las revisiones de esta política.
+
+En el portal, cada trabajador ingresa con el correo de la empresa. Sus datos
+(nombre, RUT, cargo y centro de costo) se toman del maestro de trabajadores, por
+lo que no debe volver a escribirlos. El portal revisa cada gasto mientras se
+ingresa y avisa qué corregir antes de enviar.
 
 ## 2. Plazos de rendición {#plazos}
 
@@ -279,21 +285,26 @@ imputación contable).
 **Con qué fin.** Solo para revisar las rendiciones, registrarlas en la
 contabilidad y responder a auditorías. No se usan para otros fines.
 
-**Quién accede.** Solo el personal de Contabilidad con una cuenta en el panel:
+**Quién accede.** Solo personas con una cuenta, cada una a lo que le corresponde:
 
-- **Administrador:** ve toda la información y puede aprobar o rechazar
-  documentos manualmente.
-- **Consulta:** ve la información, sin modificarla.
+- **Administrador (Contabilidad):** ve toda la información, puede aprobar o
+  rechazar documentos manualmente y crea, desactiva o restablece las cuentas de
+  los trabajadores.
+- **Consulta (Contabilidad):** ve la información del panel, sin modificarla.
+- **Rendidor (trabajador):** ve **solo sus propias rendiciones** y puede
+  ingresar rendiciones nuevas. No puede ver datos de otras personas.
 
 **Cómo se protegen.**
 
 - El panel exige iniciar sesión, y las contraseñas se guardan cifradas (bcrypt).
-  Cada consulta a los datos verifica que la sesión sea válida.
-- El panel guarda el nombre de la persona, pero **no guarda el RUT** como dato
-  propio. El RUT solo aparece dentro del texto de dos mensajes de error: un RUT
-  inválido y un RUT de línea distinto al de la cabecera.
-- El RUT completo queda en la base intermedia del proceso y en los archivos que
-  se envían al ERP, que no son accesibles desde el panel.
+  Cada consulta a los datos verifica la sesión y el rol de quien consulta.
+- Las cuentas de los trabajadores las crea Contabilidad con una contraseña
+  temporal, que el trabajador debe reemplazar en su primer ingreso. Una cuenta
+  desactivada pierde el acceso de inmediato.
+- El panel guarda el **RUT de quien rinde** en cada documento, con un solo fin:
+  mostrar a cada trabajador únicamente sus rendiciones. El portal toma el RUT
+  de la cuenta con la que se ingresó, nunca de lo que se escriba en la pantalla,
+  y lo muestra parcialmente oculto.
 - Las credenciales de los sistemas se guardan fuera del código fuente.
 
 **Cuánto se conservan.** Los datos de las rendiciones se conservan mientras

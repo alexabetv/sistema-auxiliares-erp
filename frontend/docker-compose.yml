@@ -34,6 +34,10 @@ services:
       - SEED_ADMIN_EMAIL=admin@demo.local
       - SEED_ADMIN_PASSWORD=Demo1234!
       - SEED_ADMIN_NAME=Administrador Demo
+      # Portal del trabajador: dominio de los correos y rendidor de demo
+      # (fernanda.lagos@demo.local). Solo para desarrollo local.
+      - EMPRESA_DOMINIO=demo.local
+      - SEED_RENDIDOR_PASSWORD=Rendidor1234!
       - CHOKIDAR_USEPOLLING=true
       # Next 15 vigila archivos con watchpack: sin sondeo no ve los cambios
       # hechos en Windows a traves del volumen montado.

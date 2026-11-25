@@ -4,7 +4,13 @@
 # Flujo: Extraccion -> Normalizacion -> Validacion -> (MySQL) -> CSV -> SFTP -> ERP
 #        -> respuestas .out -> Panel web
 #
-# Version: 9.1
+# Version: 9.2
+#
+# CAMBIOS v9.2:
+#   - Las rendiciones ingresadas por los trabajadores en el portal del panel
+#     ("RendicionPortal", numeros WEB-xxxxx) se suman a la extraccion y se
+#     validan con las mismas reglas; luego quedan marcadas como PROCESADA.
+#   - Se publica el catalogo contable en el panel (lo usa el formulario).
 #
 # CAMBIOS v9.1:
 #   - Perfiles de configuracion (--perfil simulado) para correr el modo
@@ -1220,6 +1226,18 @@ def main(opciones):
         logger.info('--- PASO 1: Extraccion ---')
         df_cab, df_lin, origen = extraer(modo, opciones)
         logger.info(f'Origen de los datos: {origen}')
+
+        # Rendiciones ingresadas por los trabajadores en el portal del panel:
+        # entran como un sistema de origen mas y se validan con las mismas reglas.
+        numeros_portal = []
+        if not opciones.sin_panel:
+            panel = panel_db.conectar(CONFIG['database_url'], ruta('panel_sqlite'))
+            cab_portal, lin_portal, numeros_portal = panel_db.leer_rendiciones_portal(panel)
+            if numeros_portal:
+                df_cab = pd.concat([df_cab, cab_portal], ignore_index=True)
+                df_lin = pd.concat([df_lin, lin_portal], ignore_index=True)
+                origen += f' + {len(numeros_portal)} del portal'
+
         if len(df_cab) == 0:
             logger.info('No hay documentos para procesar. Fin del ciclo.')
             return 0
@@ -1287,12 +1305,17 @@ def main(opciones):
 
         if not opciones.sin_panel:
             logger.info('--- PASO 7: Publicando resultados en el panel web ---')
-            panel = panel_db.conectar(CONFIG['database_url'], ruta('panel_sqlite'))
+            panel = panel or panel_db.conectar(CONFIG['database_url'], ruta('panel_sqlite'))
             if opciones.limpiar_panel or CONFIG['panel'].get('limpiar_antes_de_publicar'):
                 panel_db.limpiar_panel(panel)
             panel_db.publicar_validacion(panel, df_cab_val, df_lin_val, enviado=envio_ok)
             panel_db.publicar_respuestas_erp(panel, registros_erp)
             panel_db.registrar_control(panel, estado_corrida, len(df_cab_val), duracion_ms)
+            # Catalogo para el formulario del portal (en produccion se valida
+            # contra MySQL, que se carga desde este mismo CSV maestro)
+            panel_db.publicar_catalogo(
+                panel, catalogo or validador.cargar_combinaciones_csv(ruta('catalogo_combinaciones')))
+            panel_db.marcar_portal_procesadas(panel, numeros_portal)
 
         imprimir_resumen(df_cab_val, resumen, hallazgos, n_cab if envio_ok else 0,
                          len(registros_erp), duracion_ms)

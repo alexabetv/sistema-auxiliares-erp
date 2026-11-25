@@ -3,7 +3,7 @@ import { useRouter } from "next/router";
 import { ReactNode } from "react";
 import { signOut, useSession } from "next-auth/react";
 import AuxErpLogo from "@/components/ui/AuxErpLogo";
-import { BookOpen, LayoutDashboard, LogOut, UserCircle2 } from "lucide-react";
+import { BookOpen, KeyRound, LayoutDashboard, LogOut, UserCircle2, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface AdminLayoutProps {
@@ -14,8 +14,9 @@ interface AdminLayoutProps {
 }
 
 const MENU = [
-  { name: "Panel", path: "/admin", icon: LayoutDashboard },
-  { name: "Políticas", path: "/admin/politicas", icon: BookOpen },
+  { name: "Panel", path: "/admin", icon: LayoutDashboard, soloAdmin: false },
+  { name: "Usuarios", path: "/admin/usuarios", icon: Users, soloAdmin: true },
+  { name: "Políticas", path: "/admin/politicas", icon: BookOpen, soloAdmin: false },
 ];
 
 export default function AdminLayout({ children, title, subtitle, actions }: AdminLayoutProps) {
@@ -31,7 +32,7 @@ export default function AdminLayout({ children, title, subtitle, actions }: Admi
         </div>
 
         <nav className="flex-1 space-y-1 p-3" aria-label="Navegación principal">
-          {MENU.map((item) => {
+          {MENU.filter((item) => !item.soloAdmin || rol === "admin").map((item) => {
             const activo = router.pathname === item.path;
             const Icon = item.icon;
             return (
@@ -63,6 +64,13 @@ export default function AdminLayout({ children, title, subtitle, actions }: Admi
               </div>
             </div>
           )}
+          <Link
+            href="/cambiar-clave"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+          >
+            <KeyRound size={18} />
+            Cambiar contraseña
+          </Link>
           <button
             onClick={() => signOut({ callbackUrl: "/" })}
             className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-red-50 hover:text-red-600"

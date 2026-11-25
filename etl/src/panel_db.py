@@ -13,13 +13,24 @@
 #   - PostgreSQL si existe DATABASE_URL (Railway o docker-compose)
 #   - SQLite local (data/salida/panel_demo.db) si no existe, para poder
 #     probar el ETL completo sin ninguna base de datos instalada.
+#
+# CAMBIOS v2.0 (portal del rendidor):
+#   - "Factura"."rutRendidor": cada documento guarda el RUT de quien rinde,
+#     para que el portal muestre a cada trabajador solo lo suyo.
+#   - publicar_catalogo(): publica las combinaciones contables en
+#     "CombinacionContable" (las usa el formulario de nueva rendicion).
+#   - leer_rendiciones_portal() / marcar_portal_procesadas(): las rendiciones
+#     ingresadas en el portal ("RendicionPortal") entran al ETL como un
+#     sistema de origen mas y se validan con las mismas reglas.
 # =============================================================================
 import logging
 import os
 import sqlite3
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+
+import pandas as pd
 
 import validador_flexfield as v
 
@@ -33,7 +44,7 @@ _DDL_SQLITE = [
         "id" TEXT PRIMARY KEY, "nroFactura" TEXT NOT NULL UNIQUE,
         "nombreProveedor" TEXT NOT NULL, "importeFactura" REAL NOT NULL,
         "fechaFactura" TIMESTAMP NOT NULL, "estadoFlexfield" TEXT NOT NULL DEFAULT 'PENDIENTE',
-        "descripcionEstado" TEXT NOT NULL, "createdAt" TIMESTAMP NOT NULL,
+        "descripcionEstado" TEXT NOT NULL, "rutRendidor" TEXT, "createdAt" TIMESTAMP NOT NULL,
         "updatedAt" TIMESTAMP NOT NULL)''',
     '''CREATE TABLE IF NOT EXISTS "LineaFactura" (
         "id" TEXT PRIMARY KEY, "nroLinea" INTEGER NOT NULL, "descripcion" TEXT NOT NULL,
@@ -48,7 +59,30 @@ _DDL_SQLITE = [
     '''CREATE TABLE IF NOT EXISTS "ControlETL" (
         "id" TEXT PRIMARY KEY, "fechaEjecucion" TIMESTAMP NOT NULL, "estado" TEXT NOT NULL,
         "registrosProcesados" INTEGER NOT NULL, "duracionMs" INTEGER NOT NULL)''',
+    '''CREATE TABLE IF NOT EXISTS "CombinacionContable" (
+        "compania" TEXT NOT NULL, "cuenta" TEXT NOT NULL, "centroCosto" TEXT NOT NULL,
+        "vigente" BOOLEAN NOT NULL, PRIMARY KEY ("compania", "cuenta", "centroCosto"))''',
+    '''CREATE TABLE IF NOT EXISTS "RendicionPortal" (
+        "id" TEXT PRIMARY KEY, "numero" INTEGER NOT NULL UNIQUE, "usuarioId" TEXT NOT NULL,
+        "rut" TEXT NOT NULL, "nombre" TEXT NOT NULL, "fechaDocumento" TIMESTAMP NOT NULL,
+        "descripcion" TEXT NOT NULL, "anticipo" TEXT, "total" REAL NOT NULL,
+        "estado" TEXT NOT NULL DEFAULT 'ENVIADA', "creadaEn" TIMESTAMP NOT NULL,
+        "procesadaEn" TIMESTAMP)''',
+    '''CREATE TABLE IF NOT EXISTS "LineaRendicionPortal" (
+        "id" TEXT PRIMARY KEY,
+        "rendicionId" TEXT NOT NULL REFERENCES "RendicionPortal"("id") ON DELETE CASCADE,
+        "nroLinea" INTEGER NOT NULL, "fecha" TIMESTAMP NOT NULL, "tipoGasto" TEXT NOT NULL,
+        "cuenta" TEXT NOT NULL, "centroCosto" TEXT NOT NULL, "descripcion" TEXT NOT NULL,
+        "nroComprobante" TEXT NOT NULL, "conIva" BOOLEAN NOT NULL, "neto" REAL NOT NULL,
+        "iva" REAL NOT NULL, "total" REAL NOT NULL)''',
 ]
+
+# Bases SQLite creadas con una version anterior: columnas agregadas despues
+_ALTER_SQLITE = ['ALTER TABLE "Factura" ADD COLUMN "rutRendidor" TEXT']
+
+# Imputacion de las lineas de IVA de las rendiciones del portal (igual que rinde_gastos.py)
+CUENTA_IVA = '110221020'
+PREFIJO_PORTAL = 'WEB-'
 
 
 class ConexionPanel:
@@ -70,6 +104,11 @@ class ConexionPanel:
             self.conn.execute('PRAGMA foreign_keys = ON')
             for ddl in _DDL_SQLITE:
                 self.conn.execute(ddl)
+            for alter in _ALTER_SQLITE:
+                try:
+                    self.conn.execute(alter)
+                except sqlite3.OperationalError:
+                    pass   # la columna ya existe
             destino = ruta_sqlite
         logger.info(f'Panel: conectado a {self.motor} ({destino})')
 
@@ -141,20 +180,22 @@ def publicar_validacion(conn, df_cab_val, df_lin_val, enviado=True):
         fecha = (v.parse_fecha(c.get('fecha_factura')) or v.parse_fecha(c.get('fecha_contable')) or ahora)
         importe = v.parse_monto(c.get('importe_factura')) or 0.0
         nombre = str(c.get('nombre_proveedor') or '').strip() or '(sin nombre)'
+        rut = _rut_normalizado(c.get('nro_proveedor'))
 
         factura_id = conn.execute(
             'INSERT INTO "Factura" ("id", "nroFactura", "nombreProveedor", "importeFactura", '
-            '"fechaFactura", "estadoFlexfield", "descripcionEstado", "createdAt", "updatedAt") '
-            'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) '
+            '"fechaFactura", "estadoFlexfield", "descripcionEstado", "rutRendidor", "createdAt", "updatedAt") '
+            'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) '
             'ON CONFLICT ("nroFactura") DO UPDATE SET '
             '"nombreProveedor" = EXCLUDED."nombreProveedor", '
             '"importeFactura" = EXCLUDED."importeFactura", '
             '"fechaFactura" = EXCLUDED."fechaFactura", '
             '"estadoFlexfield" = EXCLUDED."estadoFlexfield", '
             '"descripcionEstado" = EXCLUDED."descripcionEstado", '
+            '"rutRendidor" = EXCLUDED."rutRendidor", '
             '"updatedAt" = EXCLUDED."updatedAt" '
             'RETURNING "id"',
-            (_id(), nro, nombre, importe, fecha, estado, descripcion, ahora, ahora),
+            (_id(), nro, nombre, importe, fecha, estado, descripcion, rut, ahora, ahora),
         ).fetchone()[0]
 
         conn.execute('DELETE FROM "LineaFactura" WHERE "facturaId" = %s', (factura_id,))
@@ -227,3 +268,110 @@ def _descripcion_estado(c, enviado=True):
         prefijo = 'Enviado al ERP con observaciones: ' if enviado else 'Con observaciones, NO enviado (fallo la transferencia): '
         texto = prefijo + ' | '.join(advertencias)
     return texto[:1000]
+
+
+# =============================================================================
+# PORTAL DEL RENDIDOR
+# =============================================================================
+
+def _rut_normalizado(valor):
+    """'12.345.678-k' -> '12345678-K' ; vacio -> None. Asi se compara con User.rut."""
+    if v._vacio(valor):
+        return None
+    return str(valor).replace('.', '').replace(' ', '').upper() or None
+
+
+def publicar_catalogo(conn, catalogo):
+    """
+    Reemplaza "CombinacionContable" con el catalogo usado en la validacion.
+    catalogo: dict {(seg1, seg2, seg3) normalizados: vigente}. Se publica con
+    el formato del CSV maestro (compania '01', centro de costo '00').
+    """
+    if not catalogo:
+        return 0
+    conn.execute('DELETE FROM "CombinacionContable"')
+    for (seg1, seg2, seg3), vigente in catalogo.items():
+        conn.execute(
+            'INSERT INTO "CombinacionContable" ("compania", "cuenta", "centroCosto", "vigente") '
+            'VALUES (%s, %s, %s, %s)',
+            (seg1.zfill(2), seg2, seg3.zfill(2), bool(vigente)),
+        )
+    conn.commit()
+    logger.info(f'Panel: catalogo contable publicado ({len(catalogo)} combinaciones).')
+    return len(catalogo)
+
+
+def _a_fecha(valor):
+    if isinstance(valor, datetime):
+        return valor.date()
+    if isinstance(valor, date):
+        return valor
+    return datetime.fromisoformat(str(valor)[:19].replace('T', ' ')).date()
+
+
+def nro_portal(numero):
+    """1 -> 'WEB-00001' (el mismo numero que muestra el portal)."""
+    return f'{PREFIJO_PORTAL}{int(numero):05d}'
+
+
+def leer_rendiciones_portal(conn):
+    """
+    Lee las rendiciones del portal que no estan anuladas y las convierte al
+    formato interno del ETL (mismas columnas que data/demo/*.csv).
+    Un gasto con IVA genera dos lineas: el neto en su cuenta de gasto y el IVA
+    en la cuenta de IVA credito fiscal, como hace rinde_gastos.py.
+    Retorna (df_cab, df_lin, numeros_leidos).
+    """
+    from generar_csv_demo import _cabecera, _linea   # mismo layout que la demo
+
+    try:
+        rendiciones = conn.execute(
+            'SELECT "id", "numero", "rut", "nombre", "fechaDocumento", "descripcion", "anticipo", "total" '
+            'FROM "RendicionPortal" WHERE "estado" <> %s ORDER BY "numero"', ('ANULADA',),
+        ).fetchall()
+    except Exception as e:   # la tabla aun no existe (migracion no aplicada)
+        logger.warning(f'Portal: no se pudieron leer rendiciones ({e}).')
+        conn.rollback()
+        return pd.DataFrame(), pd.DataFrame(), []
+
+    cabeceras, lineas, numeros = [], [], []
+    for (rid, numero, rut, nombre, fecha_doc, descripcion, anticipo, total) in rendiciones:
+        nro = nro_portal(numero)
+        cab = _cabecera(nro, 'ER', _a_fecha(fecha_doc), rut, nombre, int(round(total)),
+                        descripcion, anticipo or '')
+        cab['origen'] = 'PORTAL'
+        cabeceras.append(cab)
+        numeros.append(numero)
+        filas = conn.execute(
+            'SELECT "fecha", "cuenta", "centroCosto", "descripcion", "conIva", "neto", "iva", "total", '
+            '"nroComprobante" FROM "LineaRendicionPortal" WHERE "rendicionId" = %s ORDER BY "nroLinea"',
+            (rid,),
+        ).fetchall()
+        n = 0
+        for (fecha, cuenta, ceco, desc, con_iva, neto, iva, total_l, comprobante) in filas:
+            texto = f'{desc} (doc. {comprobante})' if comprobante else desc
+            n += 1
+            monto = neto if con_iva else total_l
+            lineas.append(_linea(nro, rut, n, int(round(monto)), _a_fecha(fecha), texto, cuenta, ceco))
+            if con_iva and iva:
+                n += 1
+                lineas.append(_linea(nro, rut, n, int(round(iva)), _a_fecha(fecha), f'[IVA] {desc}',
+                                     CUENTA_IVA, ceco))
+
+    if numeros:
+        logger.info(f'Portal: {len(numeros)} rendicion(es) ingresada(s) por los trabajadores ({len(lineas)} lineas).')
+    return pd.DataFrame(cabeceras, dtype=str), pd.DataFrame(lineas, dtype=str), numeros
+
+
+def marcar_portal_procesadas(conn, numeros):
+    """Marca como PROCESADA las rendiciones del portal que entraron a esta corrida."""
+    if not numeros:
+        return
+    ahora = datetime.now()
+    for numero in numeros:
+        conn.execute(
+            'UPDATE "RendicionPortal" SET "estado" = %s, "procesadaEn" = COALESCE("procesadaEn", %s) '
+            'WHERE "numero" = %s AND "estado" <> %s',
+            ('PROCESADA', ahora, numero, 'ANULADA'),
+        )
+    conn.commit()

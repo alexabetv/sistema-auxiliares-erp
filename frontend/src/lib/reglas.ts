@@ -97,6 +97,9 @@ export function reglaPorId(id: string): Regla {
   return REGLAS.find((r) => r.id === id) ?? REGLA_OTRA;
 }
 
-export function enlacePolitica(seccion: string) {
-  return `${URL_POLITICA}#${seccion}`;
+export const URL_POLITICA_PORTAL = "/portal/politica";
+
+/** Enlace a una seccion de la politica (base: panel o portal del rendidor) */
+export function enlacePolitica(seccion: string, base: string = URL_POLITICA) {
+  return `${base}#${seccion}`;
 }

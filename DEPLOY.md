@@ -61,12 +61,18 @@ Railway despliega desde GitHub. El repositorio **es** la carpeta
 | `SEED_ADMIN_EMAIL` | `admin@demo.local` |
 | `SEED_ADMIN_PASSWORD` | La contraseña que usarás en la demo. No uses `Demo1234!`: es la de desarrollo local y aparece en el README |
 | `SEED_ADMIN_NAME` | `Administrador Demo` |
+| `EMPRESA_DOMINIO` | `demo.local`: dominio de los correos de los trabajadores (portal del rendidor) |
+| `SEED_RENDIDOR_PASSWORD` | Opcional. Si la defines, el seed crea la cuenta de demo `fernanda.lagos@demo.local` con esa contraseña, para mostrar el portal en la defensa |
 
 5. En **Settings → Networking**, haz clic en **Generate Domain**. Si Railway te
    pide un puerto, escribe `3000`. Copia la URL que te entrega, pégala en
    `NEXTAUTH_URL` y guarda (Railway vuelve a desplegar).
 6. Abre la URL y entra con tu usuario. El panel aparecerá **vacío**: es lo
    esperado, porque todavía no se ha ejecutado el ETL.
+7. **Cuentas de los trabajadores:** en el panel, menú **Usuarios → Nueva cuenta
+   de rendidor**. Ingresa el RUT (los datos salen del maestro de trabajadores) y
+   el correo; entrega la contraseña temporal que aparece. El trabajador entra en
+   la misma URL, cambia su contraseña y llega a su portal.
 
 ---
 

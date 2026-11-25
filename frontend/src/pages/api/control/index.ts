@@ -1,11 +1,11 @@
 // GET /api/control -> historial de corridas del ETL (datos reales de la BD)
 import { NextApiRequest, NextApiResponse } from "next";
-import { getToken } from "next-auth/jwt";
+import { exigirRol, ROLES_PANEL } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
-  if (!token) return res.status(401).json({ error: "No autenticado" });
+  // Solo el panel (admin/viewer); un rendidor usa /api/portal/*
+  if (!(await exigirRol(req, res, ROLES_PANEL))) return;
   if (req.method !== "GET") return res.status(405).json({ error: "Método no permitido" });
 
   const control = await prisma.controlETL.findMany({ orderBy: { fechaEjecucion: "desc" } });
