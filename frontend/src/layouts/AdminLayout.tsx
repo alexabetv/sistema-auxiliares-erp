@@ -1,83 +1,88 @@
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { ReactNode } from "react";
-import { signOut } from "next-auth/react";
+import { signOut, useSession } from "next-auth/react";
 import AuxErpLogo from "@/components/ui/AuxErpLogo";
-import { 
-  LayoutDashboard, 
-  LogOut 
-} from "lucide-react";
+import { BookOpen, LayoutDashboard, LogOut, UserCircle2 } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 interface AdminLayoutProps {
   children: ReactNode;
   title: string;
+  subtitle?: string;
+  actions?: ReactNode; // botones a la derecha del encabezado
 }
 
-export default function AdminLayout({ children, title }: AdminLayoutProps) {
+const MENU = [
+  { name: "Panel", path: "/admin", icon: LayoutDashboard },
+  { name: "Políticas", path: "/admin/politicas", icon: BookOpen },
+];
+
+export default function AdminLayout({ children, title, subtitle, actions }: AdminLayoutProps) {
   const router = useRouter();
-
-  // Las secciones Facturas/Errores/Control viven como pestañas dentro de /admin
-  // (ver src/pages/admin/index.tsx), por eso el menu lateral solo enlaza ahi.
-  const menu = [
-    { name: "Dashboard", path: "/admin", icon: LayoutDashboard },
-  ];
-
-  const handleSignOut = () => {
-    signOut({ callbackUrl: "/" });
-  };
+  const { data: session } = useSession();
+  const rol = (session?.user as { role?: string } | undefined)?.role;
 
   return (
     <div className="flex min-h-screen bg-slate-100">
-      <aside className="w-64 bg-white border-r shadow-sm flex flex-col fixed h-full">
-        <div className="p-6 border-b flex items-center justify-center">
+      <aside className="fixed flex h-full w-56 flex-col border-r bg-white shadow-sm">
+        <div className="flex items-center justify-center border-b px-4 py-5">
           <AuxErpLogo size="md" />
         </div>
 
-        <nav className="flex-1 p-4 space-y-2">
-          {menu.map((item) => {
-            const isActive = router.pathname === item.path;
+        <nav className="flex-1 space-y-1 p-3" aria-label="Navegación principal">
+          {MENU.map((item) => {
+            const activo = router.pathname === item.path;
             const Icon = item.icon;
             return (
-              <Link key={item.path} href={item.path} passHref>
-                <div
-                  className={`flex items-center gap-3 p-3 rounded-lg cursor-pointer font-semibold transition-all ${
-                    isActive
-                      ? "bg-red-600 text-white shadow-md shadow-red-200"
-                      : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                  }`}
-                >
-                  <Icon size={20} />
-                  {item.name}
-                </div>
+              <Link
+                key={item.path}
+                href={item.path}
+                aria-current={activo ? "page" : undefined}
+                className={cn(
+                  "flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold transition-all",
+                  activo
+                    ? "bg-red-600 text-white shadow-md shadow-red-200"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+                )}
+              >
+                <Icon size={18} />
+                {item.name}
               </Link>
             );
           })}
         </nav>
 
-        <div className="p-4 border-t">
+        <div className="space-y-2 border-t p-3">
+          {session?.user && (
+            <div className="flex items-center gap-2 px-2 text-xs text-slate-500">
+              <UserCircle2 size={16} className="shrink-0" />
+              <div className="min-w-0">
+                <p className="truncate font-medium text-slate-700">{session.user.name ?? session.user.email}</p>
+                <p>{rol === "admin" ? "Administrador" : "Consulta"}</p>
+              </div>
+            </div>
+          )}
           <button
-            onClick={handleSignOut}
-            className="flex items-center gap-3 w-full p-3 text-slate-600 font-semibold hover:bg-red-50 hover:text-red-600 rounded-lg transition-colors"
+            onClick={() => signOut({ callbackUrl: "/" })}
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-red-50 hover:text-red-600"
           >
-            <LogOut size={20} />
-            Cerrar Sesión
+            <LogOut size={18} />
+            Cerrar sesión
           </button>
         </div>
       </aside>
 
-      <main className="flex-1 ml-64 p-8">
-        <header className="flex items-center justify-between mb-8 bg-white p-5 rounded-xl shadow-sm border border-slate-200">
-          <h1 className="text-2xl font-bold text-slate-800">{title}</h1>
-          <div className="flex items-center gap-4">
-            <span className="text-sm font-medium text-slate-500 hidden md:block">
-              Sistema de Gestión Contable
-            </span>
+      <main className="ml-56 min-w-0 flex-1 p-5 xl:p-6">
+        <header className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
+          <div>
+            <h1 className="text-xl font-bold text-slate-800">{title}</h1>
+            {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
           </div>
+          {actions && <div className="flex items-center gap-2">{actions}</div>}
         </header>
 
-        <section className="animate-in fade-in duration-500">
-          {children}
-        </section>
+        <section className="animate-in fade-in duration-500">{children}</section>
       </main>
     </div>
   );

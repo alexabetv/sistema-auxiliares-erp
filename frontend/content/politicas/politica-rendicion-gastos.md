@@ -216,6 +216,8 @@ Mensajes que muestra el panel:
 
 **[Validada por el ETL]**
 
+- Todo documento debe tener **número** (por ejemplo, `REND-1001`). Un documento
+  sin número se **rechaza**.
 - Un número de documento **no se puede repetir** dentro de la misma carga. Si
   aparece dos o más veces, se conserva solo la primera aparición y el documento
   se **rechaza** hasta aclarar cuál es el correcto.
@@ -231,6 +233,7 @@ envió en una carga anterior se actualiza en el panel con su nuevo resultado.
 
 Mensajes que muestra el panel:
 
+- `Numero de documento vacio` — rechaza.
 - `Documento duplicado en el archivo (N veces)` — rechaza.
 - `Monto de linea en cero` — rechaza.
 - `Monto de linea no numerico (...)` — rechaza.

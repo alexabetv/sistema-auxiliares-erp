@@ -7,6 +7,11 @@ import { prisma } from "@/lib/prisma";
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   const token = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
   if (!token) return res.status(401).json({ error: "No autenticado" });
+  // Solo el rol admin modifica estados; el rol viewer es de consulta
+  // (politica de rendicion, seccion 11 "Uso de datos del panel").
+  if (token.role !== "admin") {
+    return res.status(403).json({ error: "Tu rol no permite cambiar estados" });
+  }
   if (req.method !== "POST") return res.status(405).json({ error: "Método no permitido" });
 
   const { nroFacturas, nuevoEstado } = req.body as {
