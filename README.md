@@ -1,56 +1,102 @@
 # Sistema Auxiliares ERP
 
-Proyecto de titulo: sistema que automatiza la integracion de facturas entre
-RindeGastos y un ERP contable, con un panel web de gestion y seguimiento.
+Proyecto de título: sistema que automatiza la integración de rendiciones de
+gastos entre Rinde Gastos y un ERP contable. Valida cada documento con reglas
+de negocio y contables, y ofrece un panel web de gestión y seguimiento.
 
-> **Nota sobre los datos:** esta version del proyecto usa datos 100% ficticios
-> (proveedores, montos, usuarios de prueba). No contiene informacion real de
-> ninguna empresa. Las credenciales reales que en algun momento estuvieron en
-> este repositorio fueron removidas y reemplazadas por valores de ejemplo.
+> **Datos:** esta versión usa datos 100 % ficticios (personas, RUT y montos
+> inventados) y no contiene información de ninguna empresa. Ya no hay acceso a
+> la API de Rinde Gastos ni al ERP originales, así que el ETL incluye un
+> **modo demo** que reemplaza esas conexiones sin cambiar la lógica de
+> validación.
 
-## Estructura del proyecto
+## Estructura
 
 | Carpeta | Contenido |
 |---|---|
-| `frontend/` | Panel web (Next.js + PostgreSQL). Login real y datos reales conectados a la BD. |
-| `etl/` | Proceso Python que extrae, valida y envia facturas al ERP. Incluye `generar_datos_demo.py` para demostrar el flujo sin depender de sistemas externos. |
-| `database/` | Documentacion del esquema de base de datos (`schema.sql`). |
-| `docs/` | Documentos de avance y entregables de cada fase del proyecto de titulo. |
-| `evidence/` | Capturas de pantalla / evidencia de avance. |
-| `presentation/` | Material para la presentacion final. |
+| `etl/` | Proceso Python: extrae, normaliza, **valida**, genera los CSV para el ERP, los transfiere y publica el resultado en el panel. |
+| `frontend/` | Panel web (Next.js + Prisma 7 + PostgreSQL) con login, facturas, errores, respuestas del ERP e historial de corridas. |
+| `database/` | Documentación del esquema (`schema.sql`). |
+| `docs/` | Entregables de cada fase del proyecto de título. |
+| `DEPLOY.md` | Guía paso a paso para publicarlo en Railway. |
+| `GUION_DEMO.md` | Guion para la demostración ante la comisión. |
 
-## Como probarlo rapido (local, con Docker)
+## Flujo
 
-```bash
-cd frontend
-docker-compose up
+```
+Archivos Rinde Gastos ──► ETL Python ─────────────────────────────► CSV ERP ──► SFTP ──► ERP
+ (API o CSV demo)          normaliza → valida (catálogo contable)     (solo docs        │
+                                         │                             no rechazados)   │ .out
+                                         ▼                                              ▼
+                                 PostgreSQL ◄───────────── respuestas del ERP ──────────┘
+                                         │
+                                         ▼
+                                    Panel web
 ```
 
-Luego abre http://localhost:3000 y entra con:
-- Correo: `admin@demo.local`
-- Contraseña: `Demo1234!`
+## Probarlo rápido en tu computador
 
-Ver `frontend/README.md` para mas detalle.
+```bash
+# 1) Base de datos + panel web (requiere Docker Desktop)
+cd frontend
+docker compose up                     # http://localhost:3000  (admin@demo.local / Demo1234!)
 
-## Como desplegarlo en internet (sin saber de servidores)
+# 2) En otra terminal: validar los archivos y publicar en el panel
+cd etl
+pip install -r requirements.txt
+export DATABASE_URL="postgresql://demo_user:demo_pass@localhost:5432/auxiliares_erp"
+#   Windows PowerShell: $env:DATABASE_URL = "postgresql://demo_user:demo_pass@localhost:5432/auxiliares_erp"
+python src/etl_aux_erp.py --limpiar-panel
 
-Ver **[DEPLOY.md](./DEPLOY.md)** — guia paso a paso usando Railway, pensada para
-alguien sin experiencia administrando servidores.
+# 3) Pruebas automáticas
+python -m unittest discover -s tests -v   # 32 pruebas
+```
 
-## Componentes
+Sin Docker ni base de datos también funciona: `python src/etl_aux_erp.py` guarda
+el resultado en `etl/data/salida/panel_demo.db` (SQLite) y en los CSV de salida.
 
-### Frontend (`frontend/`)
-Panel de gestion con login, listado de facturas, deteccion de errores,
-respuestas del ERP e historial de corridas del ETL. Next.js + PostgreSQL + Prisma.
+Para publicarlo en internet, ver **[DEPLOY.md](./DEPLOY.md)**.
 
-### ETL (`etl/`)
-Script en Python que: obtiene rendiciones desde la API de RindeGastos, las valida
-contra reglas de negocio, las sube a MySQL, genera CSV de salida y los transfiere
-por SFTP al ERP destino. Para la demo, `etl/src/generar_datos_demo.py` cumple el
-mismo rol sin depender de esos sistemas externos (requiere solo la base de datos
-del frontend).
+## Tres formas de ejecutar el ETL
 
-### Base de datos (`database/`)
-El esquema real se gestiona con Prisma (`frontend/prisma/schema.prisma` +
-migraciones). `schema.sql` es la misma estructura en SQL plano, para consulta y
-documentacion.
+| Forma | Qué ejecuta | Para qué |
+|---|---|---|
+| `python src/etl_aux_erp.py` (modo `demo`) | Validación, CSV para el ERP, ERP simulado en carpeta y panel. Lee CSV directamente | Demo rápida, sin Docker |
+| `python src/etl_aux_erp.py --perfil simulado` | **Todo el código de producción**: API (simulada), MySQL y SFTP reales en Docker, ERP simulado y panel | Demostrar el sistema completo |
+| `modo: produccion` + `config.local.yaml` | Lo mismo, contra los sistemas reales de Rinde Gastos y del ERP | Operación real (requiere acceso) |
+
+Detalle en [etl/README.md](./etl/README.md).
+
+## Correcciones de esta versión
+
+**ETL y validación**
+
+- La tabla de combinaciones contables no existía, así que todo se aprobaba sin
+  revisar. Ahora existe un catálogo en `etl/data/maestros/` y, si falta, el ETL
+  se detiene.
+- Todas las líneas quedaban con la advertencia falsa "Fecha Factura vacía".
+- Los segmentos se comparaban como texto (`'01'` ≠ `1`).
+- Los documentos con error se enviaban igual al ERP. Ahora quedan retenidos y
+  se registra el motivo.
+- Las fechas `DD/MM/YYYY` se insertaban en columnas `DATE` de MySQL, que las
+  rechaza.
+- Había un bucle infinito sin pausa (CPU al 100 %), rutas relativas que hacían
+  fallar el ETL según la carpeta de ejecución, y descripciones con saltos de
+  línea que rompían el CSV.
+- Reglas nuevas: RUT con dígito verificador, cuadratura de importe vs. líneas,
+  duplicados, fechas inexistentes o futuras, líneas huérfanas y combinaciones
+  vencidas.
+- El panel mostraba estados **al azar** (`seed.ts`, `generar_datos_demo.py`).
+  Ahora muestra el resultado real del ETL.
+
+**Frontend (Prisma 7 y Railway)**
+
+- `url` en `schema.prisma` (no permitido en Prisma 7), seed configurado en
+  `package.json` (Prisma 7 lo ignora), falta del adapter `@prisma/adapter-pg`,
+  ruta de importación del cliente generado y `prisma generate` que nunca se
+  ejecutaba.
+- El Dockerfile levantaba `next dev` y nunca compilaba, por lo que
+  `next start` fallaba en Railway.
+- El seed borraba todos los datos en cada despliegue.
+- Se eliminó código muerto que llamaba a la API de TVN, el `.env` con un
+  secreto y el `package-lock.json` duplicado.

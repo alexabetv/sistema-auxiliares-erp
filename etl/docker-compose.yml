@@ -1,0 +1,48 @@
+# =============================================================================
+# Infraestructura de PRODUCCION simulada para el ETL (solo uso local)
+#
+#   docker compose up -d        (desde la carpeta etl/)
+#
+#   mysql  -> base MySQL 8 del ETL (tablas Cabecera, Lineas, etl_control,
+#             flexfield_combinaciones; las crea el propio ETL)
+#   sftp   -> servidor SFTP real (OpenSSH). La carpeta /upload del usuario
+#             'erp' esta enlazada a etl/data/sftp_docker, que es donde el
+#             ERP simulado (herramientas/simulador_sistemas_externos.py)
+#             lee lo que sube el ETL y deja sus respuestas .out.
+#
+# Credenciales de prueba, solo para estos contenedores locales.
+# Deben coincidir con config/perfiles/simulado.yaml.
+# =============================================================================
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: auxiliares-erp-mysql
+    restart: unless-stopped
+    environment:
+      - MYSQL_ROOT_PASSWORD=root_pass
+      - MYSQL_DATABASE=AuxiliaresERP
+      - MYSQL_USER=etl
+      - MYSQL_PASSWORD=etl_pass
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uetl", "-petl_pass"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  sftp:
+    image: atmoz/sftp:alpine
+    container_name: auxiliares-erp-sftp
+    restart: unless-stopped
+    # usuario:clave:uid:gid:carpeta
+    command: erp:erp_pass:1001:100:upload
+    ports:
+      - "2222:22"
+    volumes:
+      - ./data/sftp_docker:/home/erp/upload
+
+volumes:
+  mysql_data:

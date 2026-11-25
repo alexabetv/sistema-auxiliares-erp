@@ -1,4 +1,4 @@
-# test_sftp.py - Prueba de conexion SFTP (VERSION DEMO)
+# probar_conexion_sftp.py - Prueba manual de conexion SFTP (solo produccion)
 #
 # Las credenciales reales se sacaron de aqui por seguridad. Antes de correr
 # este test, carga los valores reales desde variables de entorno o desde

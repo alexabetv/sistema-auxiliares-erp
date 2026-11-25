@@ -2,13 +2,14 @@
 // Motor: PostgreSQL (funciona igual en local con Docker y en la nube con Railway)
 
 generator client {
-  provider = "prisma-client-js"
+  provider = "prisma-client"
   output   = "../src/generated/prisma"
 }
 
+// Prisma 7: la URL de conexion ya NO va aqui (daba error P1012).
+// Se configura en prisma.config.ts (CLI) y en src/lib/prisma.ts (adapter pg).
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
 }
 
 enum EstadoFactura {

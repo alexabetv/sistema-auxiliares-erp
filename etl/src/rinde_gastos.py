@@ -1,7 +1,12 @@
-﻿# coding: utf-8
+# coding: utf-8
 # =============================================================================
 # rinde_gastos.py - Adaptador API RindeGastos v1 + v2
-# Version: 4.9.6
+# Version: 4.9.7
+#
+# CAMBIOS v4.9.7:
+#    - La configuracion se lee via config_etl (ya no depende de la carpeta
+#      desde donde se ejecuta el script).
+#    - _desc() elimina saltos de linea y tabulaciones de las descripciones.
 #
 # CAMBIOS v4.9.6 respecto a v4.9.5:
 #
@@ -51,8 +56,9 @@ logger = logging.getLogger(__name__)
 # DIAS_HISTORICOS : ventana de días hacia atrás para consultar las APIs
 # _PARAM_DESDE/HASTA : fechas formateadas para los filtros de paginación
 # ─────────────────────────────────────────────────────────────────────────────
-with open('config/config.yaml', 'r', encoding='utf-8') as _f:
-    _CFG = yaml.safe_load(_f)
+# FIX v4.9.7: la configuracion se carga desde config_etl (ruta absoluta +
+# config.local.yaml opcional), asi el script funciona desde cualquier carpeta.
+from config_etl import CONFIG as _CFG
 
 _V1  = _CFG['rindegastos_v1']
 _V2  = _CFG['rindegastos_v2']
@@ -386,7 +392,9 @@ def _desc(val):
     """
     if not val:
         return ''
-    return str(val).strip()[:200]
+    # FIX v4.9.7: los saltos de linea dentro de la descripcion rompian el CSV
+    # plano que lee el ERP (una fila quedaba partida en dos).
+    return ' '.join(str(val).split())[:200]
 
 
 def _extraer_monto_total(g):
@@ -1240,9 +1248,10 @@ def generar_csvs_desde_api():
     df_lin = _construir_df_lineas(todas_lineas)
 
     # Paso 8: Guardar CSVs intermedios en data/entrada/ para el ETL principal
-    os.makedirs('data/entrada', exist_ok=True)
-    df_cab.to_csv('data/entrada/cabecera.csv', sep=';', index=False, encoding='utf-8-sig')
-    df_lin.to_csv('data/entrada/lineas.csv',   sep=';', index=False, encoding='utf-8-sig')
+    from config_etl import ruta
+    os.makedirs(os.path.dirname(ruta('entrada_cabecera')), exist_ok=True)
+    df_cab.to_csv(ruta('entrada_cabecera'), sep=';', index=False, encoding='utf-8-sig')
+    df_lin.to_csv(ruta('entrada_lineas'),   sep=';', index=False, encoding='utf-8-sig')
     logger.info(f'CSVs entrada guardados: cab={len(df_cab)} filas, lin={len(df_lin)} filas')
 
     logger.info('=== generar_csvs_desde_api: fin ===')

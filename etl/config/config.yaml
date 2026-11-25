@@ -1,0 +1,92 @@
+# =============================================================================
+# config.yaml - Configuracion ETL AUX ERP
+#
+# Este archivo NO contiene credenciales reales y puede subirse a GitHub.
+# Las credenciales reales (si algun dia vuelves a conectarte a los sistemas
+# productivos) van en config/config.local.yaml, que esta en .gitignore y
+# sobreescribe cualquier valor de este archivo.
+#
+# Variables de entorno que tambien sobreescriben valores:
+#   ETL_MODO       -> 'demo' o 'produccion'
+#   DATABASE_URL   -> base PostgreSQL del panel web (Railway o docker-compose)
+# =============================================================================
+
+# 'demo'       : no usa la API de RindeGastos, ni MySQL, ni SFTP real.
+#                Lee archivos CSV de entrada, los valida con las mismas reglas
+#                y publica el resultado en la base de datos del panel web.
+# 'produccion' : flujo original (API RindeGastos v1+v2 -> MySQL -> SFTP -> ERP).
+modo: demo
+
+rutas:
+  entrada_cabecera: data/entrada/cabecera.csv
+  entrada_lineas:   data/entrada/lineas.csv
+  demo_cabecera:    data/demo/cabecera.csv     # archivos ficticios versionados en git
+  demo_lineas:      data/demo/lineas.csv
+  catalogo_combinaciones: data/maestros/flexfield_combinaciones.csv
+  salida_cabecera:  data/salida/cabecera_erp.csv
+  salida_lineas:    data/salida/lineas_erp.csv
+  salida_errores:   data/salida/errores_validacion.csv
+  sftp_simulado:    data/sftp_simulado          # carpetas in/ y out/ del ERP simulado
+  panel_sqlite:     data/salida/panel_demo.db   # se usa solo si no hay DATABASE_URL
+
+validacion:
+  # Diferencia maxima permitida entre el importe de la cabecera y la suma de
+  # sus lineas (en la moneda del documento).
+  tolerancia_cuadratura: 1
+  # Si es true y no se puede cargar el catalogo de combinaciones contables,
+  # el ETL se detiene en vez de validar "a ciegas".
+  exigir_catalogo: true
+  divisas_permitidas: [CLP, USD, EUR, UF]
+
+panel:
+  # Si es true, cada corrida borra las facturas del panel antes de publicar.
+  # (Tambien se puede pedir por linea de comandos con --limpiar-panel)
+  limpiar_antes_de_publicar: false
+
+rindegastos_v1:
+  api_url:     'https://api.ejemplo-rindegastos.com/v1'
+  api_key:     'REEMPLAZAR_EN_CONFIG_LOCAL'
+  timeout:     30
+  page_size:   100
+  max_retries: 3
+
+rindegastos_v2:
+  api_url:     'https://api.ejemplo-rindegastos.com/v2'
+  api_key:     'REEMPLAZAR_EN_CONFIG_LOCAL'
+  timeout:     30
+  page_size:   100
+  max_retries: 3
+
+mysql:
+  host:     'localhost'
+  port:     3306
+  user:     'REEMPLAZAR_EN_CONFIG_LOCAL'
+  password: 'REEMPLAZAR_EN_CONFIG_LOCAL'
+  database: 'AuxiliaresERP'
+  charset:  'utf8mb4'
+
+sftp:
+  host:         'REEMPLAZAR_EN_CONFIG_LOCAL'
+  port:         22
+  user:         'REEMPLAZAR_EN_CONFIG_LOCAL'
+  password:     'REEMPLAZAR_EN_CONFIG_LOCAL'
+  ruta_salida:  '/'
+  ruta_entrada: '/out'
+  # Segundos que espera el ETL, tras subir los CSV, antes de buscar el .out
+  # del ERP. En produccion el .out llega mas tarde y se procesa en el ciclo
+  # siguiente (0 = no esperar).
+  espera_respuesta_segundos: 0
+
+negocio:
+  origen:           'RINDEGASTOS'
+  unidad_operativa: 'DEMO UO'
+  sucursal:         'OFICINA DEMO'
+  tipo_linea:       'ITEM'
+  codigo_impuesto:  'EXENTO'
+  terminos_pago:    'AL CONTADO CONTRA ENTREGA'
+  grupo_pago:       'FONDOS POR RENDIR'
+  compania:         '01'
+  cuenta_pasivo:    '210171010'
+  cuenta_gasto_lineas: '110225050'   # cuenta generica para SOL y gastos sin categoria
+  flag_impuesto:    'N'
+  cantidad:         '1'

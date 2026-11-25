@@ -15,46 +15,53 @@ y un PostgreSQL propio corriendo en tu maquina.
 
 ```bash
 cd frontend
-docker-compose up
+docker compose up
 ```
 
-Esto hace TODO automaticamente:
-1. Levanta una base de datos PostgreSQL vacia.
-2. Crea las tablas (migraciones de Prisma).
-3. Llena la base de datos con datos ficticios (`pnpm prisma db seed`).
-4. Levanta la app en http://localhost:3000
+Esto levanta PostgreSQL, aplica las migraciones de Prisma, crea el usuario demo
+y deja la app en http://localhost:3000 (`admin@demo.local` / `Demo1234!`).
 
-La primera vez puede tardar 1-2 minutos (descarga imagenes de Docker e instala dependencias).
+El panel parte **vacío**. Las facturas, errores, respuestas del ERP y el
+historial de corridas los publica el ETL con el resultado real de la
+validacion (ver `../etl/README.md`):
 
-**Usuario de prueba para iniciar sesion** (definido en `.env`):
-- Correo: `admin@demo.local`
-- Contraseña: `Demo1234!`
+```bash
+cd ../etl
+pip install -r requirements.txt
+export DATABASE_URL="postgresql://demo_user:demo_pass@localhost:5432/auxiliares_erp"
+python src/etl_aux_erp.py --limpiar-panel
+```
 
-Para detenerlo: `Ctrl+C` y luego `docker-compose down` (si quieres borrar tambien los
-datos guardados, usa `docker-compose down -v`).
+Para detenerlo: `docker compose down` (agrega `-v` para borrar los datos).
 
 ## Como levantarlo SIN Docker
 
 ```bash
 cd frontend
+cp .env.example .env          # y ajusta DATABASE_URL a tu Postgres
 pnpm install
-# Asegurate de tener un Postgres corriendo y actualiza DATABASE_URL en .env
-npx prisma migrate deploy
+pnpm prisma generate          # Prisma 7 no lo hace automaticamente
+pnpm prisma migrate deploy
 pnpm prisma db seed
 pnpm dev
 ```
 
-## Variables de entorno (.env)
-
-Ya viene un `.env` de ejemplo listo para usar con Docker. Si despliegas en otro lugar
-(ver `../DEPLOY.md`), solo necesitas cambiar `DATABASE_URL` y `NEXTAUTH_URL`.
+## Variables de entorno
 
 | Variable | Para que sirve |
 |---|---|
 | `DATABASE_URL` | Conexion a PostgreSQL |
 | `NEXTAUTH_URL` | URL publica donde corre la app |
-| `NEXTAUTH_SECRET` | Clave para firmar las sesiones (genera una con `openssl rand -base64 32`) |
+| `NEXTAUTH_SECRET` | Clave para firmar las sesiones (`openssl rand -base64 32`) |
 | `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` / `SEED_ADMIN_NAME` | Usuario de prueba que crea el seed |
+
+## Prisma 7: donde esta cada cosa
+
+| Que | Donde |
+|---|---|
+| URL de conexion para el CLI y comando del seed | `prisma.config.ts` |
+| Conexion de la app (driver adapter `@prisma/adapter-pg`) | `src/lib/prisma.ts` |
+| Cliente generado (no se sube a git) | `src/generated/prisma/` (se crea con `pnpm prisma generate`) |
 
 ## Stack tecnologico
 
@@ -64,7 +71,7 @@ Ya viene un `.env` de ejemplo listo para usar con Docker. Si despliegas en otro 
 | React 19 + TypeScript | UI |
 | Tailwind CSS 4 + Shadcn UI | Estilos y componentes |
 | NextAuth.js (Credentials) | Login con correo/contraseña |
-| Prisma + PostgreSQL | Base de datos |
+| Prisma 7 + PostgreSQL | Base de datos |
 | Docker + docker-compose | Entorno reproducible |
 
 ## Estructura relevante
@@ -84,7 +91,7 @@ src/
 └── middleware.ts                   # Protege /admin/*
 prisma/
 ├── schema.prisma                   # Modelos de datos
-├── seed.ts                         # Datos ficticios
+├── seed.ts                         # Usuario demo (los datos los publica el ETL)
 └── migrations/                     # Historial de cambios a la BD
 ```
 

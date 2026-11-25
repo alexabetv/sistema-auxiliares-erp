@@ -1,146 +1,90 @@
 # coding: utf-8
-# Autor: Alexabet Villasmil Reyes
-# Version: 1.1 (soporte SFTP + actualizacion MySQL + archivos procesados)
 # =============================================================================
-# procesador_out_erp.py  -  Procesador de respuestas .out del ERP
-# Lee los archivos de respuesta que el ERP deja en el servidor SFTP,
-# los descarga, parsea el resultado y actualiza el estado de los documentos
-# en la tabla MySQL.
+# procesador_out_erp.py - Lee las respuestas (.out) que deja el ERP
 #
-# FLUJO:
-#   1. Conectar al SFTP
-#   2. Listar archivos .out en la carpeta de salida del ERP
-#   3. Descargar cada .out nuevo (que no se haya procesado antes)
-#   4. Parsear el .out: buscar nro_factura + estado (OK / ERROR + mensaje)
-#   5. Actualizar tabla Cabecera en MySQL con estado_erp y detalle_erp
-#   6. Mover el .out procesado a la carpeta /out/procesados/
+# Version: 2.0
 #
-# FORMATO ESPERADO DEL ARCHIVO .out:
-#   El ERP devuelve un CSV o texto con al menos:
-#   - Numero de factura/documento
-#   - Estado: "OK", "SUCCESS", "ERROR", "REJECTED", etc.
-#   - Mensaje de error (si aplica)
-#   El parser es flexible: busca patrones comunes y puede extenderse.
+# CAMBIOS v2.0:
+#   - Configuracion via config_etl (rutas absolutas, ya no depende de la
+#     carpeta desde donde se ejecuta).
+#   - paramiko y mysql.connector se importan solo en modo produccion, asi el
+#     modo demo funciona sin esas dependencias ni servidores.
+#   - Nuevo procesar_out_local(): lee los .out desde una carpeta local
+#     (ERP simulado de la demo) con los mismos parsers que produccion.
+#   - Las funciones retornan los registros leidos para publicarlos en el panel.
 # =============================================================================
-
-import os
 import logging
-import yaml
-import paramiko
-import mysql.connector
-import pandas as pd
+import os
+import re
 from io import StringIO
-from datetime import datetime
+
+import pandas as pd
+
+from config_etl import CONFIG, ETL_DIR
 
 logger = logging.getLogger(__name__)
 
-# Carga configuracion
-with open('config/config.yaml', 'r', encoding='utf-8') as _f:
-    _CFG = yaml.safe_load(_f)
-
-_SFTP_CFG  = _CFG['sftp']
-_MYSQL_CFG = _CFG['mysql']
-
-# Carpeta local donde se descargan los .out temporalmente
-RUTA_OUT_LOCAL = 'data/out'
+RUTA_OUT_LOCAL = os.path.join(ETL_DIR, 'data', 'out')
 
 
 # =============================================================================
-# FUNCION PRINCIPAL: procesar_out_erp
+# PRODUCCION: descarga por SFTP y actualiza MySQL
 # =============================================================================
+
 def procesar_out_erp():
-    """
-    Descarga y procesa todos los archivos .out nuevos del servidor SFTP del ERP.
-    Actualiza el estado de cada documento en MySQL.
-    """
+    """Descarga los .out nuevos del SFTP del ERP y actualiza MySQL. Retorna registros."""
+    import mysql.connector
+
     logger.info('=== PROCESADOR OUT ERP: Iniciando ===')
+    os.makedirs(RUTA_OUT_LOCAL, exist_ok=True)
+    archivos = _descargar_out_sftp()
+    logger.info(f'Total descargados esta ejecucion: {len(archivos)}')
+    if not archivos:
+        return []
 
-    os.makedirs(RUTA_OUT_LOCAL, exist_ok=True)  # Crear carpeta local si no existe
-
-    # --- Paso 1: Conectar SFTP y descargar .out nuevos ---
-    archivos_descargados = _descargar_out_sftp()
-    logger.info(f'Total descargados esta ejecucion: {len(archivos_descargados)}')
-
-    if not archivos_descargados:
-        logger.info('No hay archivos .out nuevos para procesar.')
-        return
-
-    # --- Paso 2: Conectar MySQL ---
     try:
-        conn = mysql.connector.connect(**_MYSQL_CFG)
+        conn = mysql.connector.connect(**CONFIG['mysql'])
     except Exception as e:
         logger.error(f'No se pudo conectar a MySQL para procesar .out: {e}')
-        return
+        return []
 
+    todos = []
     try:
-        # --- Paso 3: Procesar cada archivo descargado ---
-        for ruta_local in archivos_descargados:
-            try:
-                _procesar_archivo_out(ruta_local, conn)
-            except Exception as e:
-                logger.error(f'Error procesando {ruta_local}: {e}')
+        for ruta_local in archivos:
+            registros = leer_archivo_out(ruta_local)
+            _actualizar_mysql(conn, registros)
+            _registrar_procesado(RUTA_OUT_LOCAL, os.path.basename(ruta_local))
+            todos.extend(registros)
         conn.commit()
     finally:
         conn.close()
         logger.info('=== PROCESADOR OUT ERP: Fin ===')
+    return todos
 
-
-# =============================================================================
-# FUNCIONES INTERNAS
-# =============================================================================
 
 def _descargar_out_sftp():
-    """
-    Conecta al SFTP, lista los .out en la carpeta de salida del ERP y
-    descarga los que no se han procesado aun.
-    Retorna lista de rutas locales de los archivos descargados.
-    """
-    cliente = None
-    sftp    = None
-    descargados = []
+    import paramiko
 
-    # Archivos ya procesados en ejecuciones anteriores (para no reprocesarlos)
-    ya_procesados = _leer_registro_procesados()
-
+    sftp_cfg = CONFIG['sftp']
+    ya_procesados = _leer_registro_procesados(RUTA_OUT_LOCAL)
+    cliente, sftp, descargados = None, None, []
     try:
         cliente = paramiko.SSHClient()
         cliente.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-        cliente.connect(
-            hostname = _SFTP_CFG['host'],
-            port     = _SFTP_CFG['port'],
-            username = _SFTP_CFG['user'],
-            password = _SFTP_CFG['password'],
-            timeout  = 30,
-        )
+        cliente.connect(hostname=sftp_cfg['host'], port=sftp_cfg['port'],
+                        username=sftp_cfg['user'], password=sftp_cfg['password'], timeout=30)
         sftp = cliente.open_sftp()
-
-        # Carpeta donde el ERP deja los archivos de respuesta
-        ruta_out_remota = _SFTP_CFG.get('ruta_entrada', '/out').rstrip('/')
-
-        try:
-            archivos = sftp.listdir(ruta_out_remota)
-        except Exception as e:
-            logger.warning(f'No se pudo listar {ruta_out_remota}: {e}')
-            return []
-
-        archivos_out = [a for a in archivos if a.lower().endswith('.out')]
-        logger.info(f'Archivos .out encontrados en SFTP: {len(archivos_out)}')
-
-        for nombre in archivos_out:
-            if nombre in ya_procesados:
-                logger.info(f'Ya procesado anteriormente: {nombre}')
+        remota = sftp_cfg.get('ruta_entrada', '/out').rstrip('/')
+        for nombre in sftp.listdir(remota):
+            if not nombre.lower().endswith('.out') or nombre in ya_procesados:
                 continue
-
-            ruta_remota = f'{ruta_out_remota}/{nombre}'
-            ruta_local  = os.path.join(RUTA_OUT_LOCAL, nombre)
-
+            ruta_local = os.path.join(RUTA_OUT_LOCAL, nombre)
             try:
-                sftp.get(ruta_remota, ruta_local)  # Descarga el archivo
+                sftp.get(f'{remota}/{nombre}', ruta_local)
                 descargados.append(ruta_local)
                 logger.info(f'Descargado: {nombre}')
             except Exception as e:
                 logger.error(f'Error descargando {nombre}: {e}')
-
     except Exception as e:
         logger.error(f'Error SFTP en procesador .out: {e}')
     finally:
@@ -148,184 +92,133 @@ def _descargar_out_sftp():
             sftp.close()
         if cliente:
             cliente.close()
-
     return descargados
 
 
-def _procesar_archivo_out(ruta_local, conn):
-    """
-    Parsea un archivo .out del ERP y actualiza MySQL con el resultado.
-    El ERP puede devolver CSV con ; o texto delimitado - se intentan ambos.
-    """
-    nombre_archivo = os.path.basename(ruta_local)
-    logger.info(f'Procesando: {nombre_archivo}')
-
-    try:
-        with open(ruta_local, 'r', encoding='utf-8-sig', errors='replace') as f:
-            contenido = f.read()
-    except Exception as e:
-        logger.error(f'No se pudo leer {ruta_local}: {e}')
-        return
-
-    # Intentar parsear como CSV con ; (formato mas comun del ERP)
-    registros = _parsear_out_csv(contenido)
-
-    if not registros:
-        # Fallback: parsear como texto plano linea por linea
-        registros = _parsear_out_texto(contenido)
-
-    if not registros:
-        logger.warning(f'{nombre_archivo}: no se encontraron registros parseables')
-        _registrar_procesado(nombre_archivo)
-        return
-
-    # Actualizar MySQL con cada resultado
+def _actualizar_mysql(conn, registros):
     cursor = conn.cursor()
     actualizados = 0
     for reg in registros:
-        nro     = reg.get('nro_factura', '').strip()
-        estado  = reg.get('estado', '').strip().upper()
-        detalle = reg.get('detalle', '').strip()
-
-        if not nro:
-            continue
-
-        # Normalizar estado: varios textos posibles del ERP
+        estado = reg['estado'].upper()
         if estado in ('OK', 'SUCCESS', 'ACCEPTED', 'PROCESADO'):
             estado_db = 'PROCESADO_OK'
         elif estado in ('ERROR', 'REJECTED', 'FAILED', 'RECHAZADO'):
             estado_db = 'PROCESADO_ERROR'
         else:
             estado_db = f'PROCESADO_{estado}' if estado else 'PROCESADO'
-
         try:
-            # Actualiza la cabecera con el estado que dio el ERP
             cursor.execute(
                 'UPDATE Cabecera SET estado_flexfield = %s, advertencia_flexfield = %s '
-                'WHERE nro_factura = %s',
-                (estado_db, detalle, nro)
-            )
-            if cursor.rowcount > 0:
-                actualizados += 1
-                logger.info(f'{nro}: {estado_db} - {detalle[:80] if detalle else ""}')
-            else:
-                logger.warning(f'{nro}: no encontrado en Cabecera para actualizar')
+                'WHERE nro_factura = %s', (estado_db, reg['detalle'], reg['nro_factura']))
+            actualizados += cursor.rowcount
         except Exception as e:
-            logger.error(f'Error actualizando {nro}: {e}')
-
-    logger.info(f'{nombre_archivo}: {actualizados} documentos actualizados en MySQL')
-    _registrar_procesado(nombre_archivo)
+            logger.error(f'Error actualizando {reg["nro_factura"]}: {e}')
+    logger.info(f'MySQL: {actualizados} documentos actualizados con la respuesta del ERP')
 
 
-def _parsear_out_csv(contenido):
-    """
-    Intenta parsear el contenido como CSV separado por ; o ,
-    Busca columnas que contengan el nro de factura y el estado.
-    """
-    registros = []
-    separadores = [';', ',', '\t']  # Intentar en orden de probabilidad
+# =============================================================================
+# DEMO: lee los .out desde una carpeta local (ERP simulado)
+# =============================================================================
 
-    for sep in separadores:
-        try:
-            df = pd.read_csv(
-                StringIO(contenido),
-                sep=sep,
-                dtype=str,
-                encoding='utf-8',
-                keep_default_na=False,
-            )
-            if len(df.columns) < 2:
-                continue  # No es un CSV valido con este separador
-
-            # Buscar la columna que tiene el nro de factura
-            col_nro = _buscar_columna(df.columns, [
-                'nro_factura', 'nro factura', 'factura', 'invoice', 'document',
-                'report', 'numero', 'number'
-            ])
-            col_estado = _buscar_columna(df.columns, [
-                'estado', 'status', 'result', 'resultado', 'error', 'response'
-            ])
-            col_detalle = _buscar_columna(df.columns, [
-                'detalle', 'detail', 'message', 'mensaje', 'error_message',
-                'description', 'descripcion'
-            ])
-
-            if not col_nro or not col_estado:
-                continue  # No tiene las columnas minimas
-
-            for _, row in df.iterrows():
-                registros.append({
-                    'nro_factura': row.get(col_nro, ''),
-                    'estado'     : row.get(col_estado, ''),
-                    'detalle'    : row.get(col_detalle, '') if col_detalle else '',
-                })
-            if registros:
-                logger.info(f'Parseado como CSV con sep={repr(sep)}: {len(registros)} registros')
-                return registros
-
-        except Exception:
+def procesar_out_local(carpeta_out):
+    """Lee todos los .out no procesados de una carpeta local. Retorna registros."""
+    if not os.path.isdir(carpeta_out):
+        return []
+    ya_procesados = _leer_registro_procesados(carpeta_out)
+    todos = []
+    for nombre in sorted(os.listdir(carpeta_out)):
+        if not nombre.lower().endswith('.out') or nombre in ya_procesados:
             continue
+        registros = leer_archivo_out(os.path.join(carpeta_out, nombre))
+        todos.extend(registros)
+        _registrar_procesado(carpeta_out, nombre)
+    logger.info(f'Respuestas del ERP leidas: {len(todos)} registros')
+    return todos
 
+
+# =============================================================================
+# PARSERS (comunes a demo y produccion)
+# =============================================================================
+
+def leer_archivo_out(ruta_local):
+    nombre = os.path.basename(ruta_local)
+    try:
+        with open(ruta_local, 'r', encoding='utf-8-sig', errors='replace') as f:
+            contenido = f.read()
+    except Exception as e:
+        logger.error(f'No se pudo leer {ruta_local}: {e}')
+        return []
+    registros = _parsear_out_csv(contenido) or _parsear_out_texto(contenido)
+    if not registros:
+        logger.warning(f'{nombre}: no se encontraron registros parseables')
+    registros = [
+        {'nro_factura': str(r.get('nro_factura', '')).strip(),
+         'estado': str(r.get('estado', '')).strip(),
+         'detalle': str(r.get('detalle', '')).strip()}
+        for r in registros if str(r.get('nro_factura', '')).strip()
+    ]
+    logger.info(f'{nombre}: {len(registros)} registros')
     return registros
 
 
+def _parsear_out_csv(contenido):
+    for sep in (';', ',', '\t'):
+        try:
+            df = pd.read_csv(StringIO(contenido), sep=sep, dtype=str, keep_default_na=False)
+        except Exception:
+            continue
+        if len(df.columns) < 2:
+            continue
+        col_nro = _buscar_columna(df.columns, ['nro_factura', 'nro factura', 'factura', 'invoice',
+                                               'document', 'report', 'numero', 'number'])
+        col_estado = _buscar_columna(df.columns, ['estado', 'status', 'result', 'resultado',
+                                                  'error', 'response'])
+        col_detalle = _buscar_columna(df.columns, ['detalle', 'detail', 'message', 'mensaje',
+                                                   'error_message', 'description', 'descripcion'])
+        if not col_nro or not col_estado:
+            continue
+        registros = [{'nro_factura': r[col_nro], 'estado': r[col_estado],
+                      'detalle': r[col_detalle] if col_detalle else ''} for _, r in df.iterrows()]
+        if registros:
+            return registros
+    return []
+
+
 def _parsear_out_texto(contenido):
-    """
-    Fallback: parsea el .out linea por linea buscando patrones comunes.
-    Busca lineas como: "REND-123: OK" o "SOL-456 ERROR: mensaje"
-    """
-    import re
-    registros = []
+    """Fallback: lineas como 'REND-123: OK' o 'SOL-456 ERROR: mensaje'."""
     patron = re.compile(
         r'((?:REND|SOL|FFIJO)-[\w-]+)\s*[:\s]+\s*(OK|ERROR|SUCCESS|REJECTED|FAILED|PROCESADO)',
-        re.IGNORECASE
-    )
+        re.IGNORECASE)
+    registros = []
     for linea in contenido.splitlines():
         m = patron.search(linea)
         if m:
-            nro    = m.group(1).strip()
-            estado = m.group(2).strip().upper()
-            # El detalle es el resto de la linea despues del estado
-            detalle = linea[m.end():].strip().lstrip(':').strip()
-            registros.append({'nro_factura': nro, 'estado': estado, 'detalle': detalle})
-
-    if registros:
-        logger.info(f'Parseado como texto plano: {len(registros)} registros')
+            registros.append({'nro_factura': m.group(1).strip(), 'estado': m.group(2).upper(),
+                              'detalle': linea[m.end():].strip().lstrip(':').strip()})
     return registros
 
 
 def _buscar_columna(columnas, candidatos):
-    """
-    Busca en la lista de columnas del DataFrame una que coincida con
-    alguno de los nombres candidatos (case-insensitive, con espacios y guiones).
-    Retorna el nombre real de la columna o None si no encuentra.
-    """
-    cols_lower = {c.lower().replace(' ', '_').replace('-', '_'): c for c in columnas}
+    cols = {c.lower().replace(' ', '_').replace('-', '_'): c for c in columnas}
     for candidato in candidatos:
-        cand_norm = candidato.lower().replace(' ', '_').replace('-', '_')
-        if cand_norm in cols_lower:
-            return cols_lower[cand_norm]
-        # Busqueda parcial
-        for col_norm, col_real in cols_lower.items():
-            if cand_norm in col_norm:
-                return col_real
+        cand = candidato.lower().replace(' ', '_').replace('-', '_')
+        if cand in cols:
+            return cols[cand]
+        for norm, real in cols.items():
+            if cand in norm:
+                return real
     return None
 
 
-def _leer_registro_procesados():
-    """
-    Lee el archivo local que registra que .out ya fueron procesados.
-    Evita reprocesar el mismo archivo en ejecuciones sucesivas.
-    """
-    ruta = os.path.join(RUTA_OUT_LOCAL, '.procesados.txt')
+def _leer_registro_procesados(carpeta):
+    ruta = os.path.join(carpeta, '.procesados.txt')
     if not os.path.exists(ruta):
         return set()
     with open(ruta, 'r', encoding='utf-8') as f:
         return {linea.strip() for linea in f if linea.strip()}
 
 
-def _registrar_procesado(nombre_archivo):
-    """Agrega el nombre del archivo al registro de procesados."""
-    ruta = os.path.join(RUTA_OUT_LOCAL, '.procesados.txt')
-    with open(ruta, 'a', encoding='utf-8') as f:
-        f.write(f'{nombre_archivo}\n')
+def _registrar_procesado(carpeta, nombre_archivo):
+    os.makedirs(carpeta, exist_ok=True)
+    with open(os.path.join(carpeta, '.procesados.txt'), 'a', encoding='utf-8') as f:
+        f.write(nombre_archivo + '\n')

@@ -20,8 +20,8 @@ __pycache__/
 venv/
 env/
 
-# Credenciales y configuración local
-etl/config/config.yaml
+# Credenciales reales (config.yaml ya no tiene secretos y SI se sube)
+etl/config/config.local.yaml
 
 # Logs
 *.log
@@ -30,10 +30,21 @@ logs/
 # Bases de datos locales
 *.db
 
-# Datos generados
-etl/data/salida/*
-etl/data/entrada/*
+# Datos generados por el ETL (data/demo y data/maestros SI se suben)
+etl/data/salida/
+etl/data/entrada/
+etl/data/out/
+etl/data/sftp_simulado/
+etl/data/sftp_docker/
+
+# Cliente Prisma generado
+frontend/src/generated/
 
 # Archivos temporales
 .DS_Store
 Thumbs.db
+# Carpeta heredada con config de ejemplo; no se versiona
+etl/config.yaml/
+
+# Documentos con datos personales (RUT); se guardan fuera del repo
+docs/**/1.5_GuiaEstudiante_Fase 1_Definicion Proyecto APT.docx

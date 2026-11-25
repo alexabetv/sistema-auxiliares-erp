@@ -1,69 +1,82 @@
 # coding: utf-8
 # =============================================================================
 # ETL AUX ERP - RindeGastos
-# Flujo completo: API v1+v2 -> Normalizar -> Validar -> MySQL -> CSV -> SFTP -> ERP
+# Flujo: Extraccion -> Normalizacion -> Validacion -> (MySQL) -> CSV -> SFTP -> ERP
+#        -> respuestas .out -> Panel web
 #
-# Version: 8.3
+# Version: 9.1
+#
+# CAMBIOS v9.1:
+#   - Perfiles de configuracion (--perfil simulado) para correr el modo
+#     produccion completo contra el simulador de API/ERP y MySQL/SFTP en Docker.
+#   - subir_csv_sftp crea la carpeta in/ si no existe y retorna si tuvo exito;
+#     un fallo de transferencia ahora deja la corrida como FALLIDO.
+#   - Espera configurable (sftp.espera_respuesta_segundos) antes de leer el .out.
 # Autor: Alexabet Villasmil
 #
-# CAMBIOS v8.3 respecto a v8.2:
+# CAMBIOS v9.0 respecto a v8.3 (correcciones previas a la defensa):
 #
-#    FIX - Descripciones truncadas a 200 caracteres:
-#      El ERP destino soporta un máximo de 200 caracteres en los campos de
-#      descripción tanto de cabecera como de líneas. La función limpiar()
-#      ahora aplica [:200] al resultado final de tipo string, garantizando
-#      que ningún valor de texto supere ese límite antes de ser insertado
-#      en MySQL o escrito en los CSV de salida.
+#   NUEVO - Modo demo (config.yaml -> modo: demo, o ETL_MODO=demo):
+#     Ejecuta el flujo completo SIN la API de RindeGastos, SIN MySQL y SIN el
+#     SFTP/ERP de produccion. Lee archivos CSV de entrada, los valida con las
+#     mismas reglas, simula el intercambio de archivos con el ERP y publica el
+#     resultado REAL en la base de datos del panel web (antes el panel
+#     mostraba estados generados al azar).
 #
-# CAMBIOS v8.2 respecto a v8.1:
+#   FIX - La validacion se hacia ANTES de crear las tablas y sin catalogo de
+#     combinaciones: todo quedaba aprobado. Ahora se crea y carga
+#     flexfield_combinaciones (produccion) o se lee el catalogo CSV (demo).
 #
-#    FIX - seg6_temporadas se pisaba con el ano actual:
-#      Los replace({'0': _ANO_ACTUAL, '': _ANO_ACTUAL}) en generar_csv_salida
-#      sobreescribian valores validos como '0000' (sin temporada declarada)
-#      y potencialmente valores reales que llegaban como '0' desde el API.
-#      Solucion: solo se rellena si el valor es genuinamente nulo (None/nan/vacio),
-#      nunca se toca '0000' ni ningun valor numerico ya asignado.
+#   FIX - Los documentos con ERROR se enviaban igual al ERP. Ahora solo se
+#     envian los documentos VALIDOS o con ADVERTENCIA; los rechazados quedan
+#     en data/salida/errores_validacion.csv con el motivo exacto.
+#
+#   FIX - Fechas DD/MM/YYYY insertadas en columnas DATE de MySQL (MySQL las
+#     rechaza en modo estricto). Ahora se convierten a YYYY-MM-DD.
+#
+#   FIX - normalizar_cabecera convertia fechas invalidas en vacio (ocultando el
+#     error) y eliminaba duplicados en silencio. Ahora el validador los reporta.
+#
+#   FIX - normalizar_lineas ordenaba el numero de linea como texto ('10' < '2').
+#
+#   FIX - Bucle 'while True: schedule.run_pending()' sin pausa (CPU al 100%).
+#     Reemplazado por un ciclo con time.sleep y opcion --una-vez.
+#
+#   FIX - Rutas relativas: el ETL solo funcionaba ejecutado desde etl/.
+#
+#   FIX - mysql.connector, paramiko y la API se importan solo en produccion.
 # =============================================================================
 
-# ─────────────────────────────────────────────────────────────────────────────
-# IMPORTACIONES
-# Librerías estándar del sistema operativo, expresiones regulares y tiempo
-# Librerías de terceros para configuración YAML, logs, planificación de tareas,
-# manejo de datos tabulares, conexión MySQL y transferencia SFTP
-# Módulos propios del proyecto para extracción API, validación y post-proceso ERP
-# ─────────────────────────────────────────────────────────────────────────────
+import argparse
 import os
 import re
+import sys
 import time
-import yaml
 import logging
-import schedule
 import pandas as pd
-import mysql.connector
-import paramiko
 
 from datetime import datetime
-from rinde_gastos import generar_csvs_desde_api
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # modulos propios de src/
+from config_etl import CONFIG, ETL_DIR, ruta
 import validador_flexfield as validador
 import procesador_out_erp
+import panel_db
+import erp_simulado
 
 
 # =============================================================================
 # LOGGING
-# Configura el sistema de registro de eventos del ETL.
-# Crea el directorio 'logs/' si no existe, luego establece dos salidas simultáneas:
-#   - Archivo físico 'logs/etl.log' en UTF-8 para auditoría permanente
-#   - Consola (stdout) para monitoreo en tiempo real durante ejecución
-# El formato incluye timestamp, nivel de severidad y mensaje descriptivo.
+# Archivo logs/etl.log (UTF-8, ruta absoluta) + consola.
 # =============================================================================
-os.makedirs('logs', exist_ok=True)
+os.makedirs(os.path.join(ETL_DIR, 'logs'), exist_ok=True)
 
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s [%(levelname)s] %(message)s',
     handlers=[
-        logging.FileHandler('logs/etl.log', encoding='utf-8'),
-        logging.StreamHandler()
+        logging.FileHandler(os.path.join(ETL_DIR, 'logs', 'etl.log'), encoding='utf-8'),
+        logging.StreamHandler(sys.stdout),
     ]
 )
 logger = logging.getLogger(__name__)
@@ -71,27 +84,20 @@ logger = logging.getLogger(__name__)
 
 # =============================================================================
 # CONFIGURACION
-# Lee el archivo config/config.yaml que centraliza todas las credenciales y
-# parámetros del sistema: conexión MySQL, datos SFTP y configuración del negocio.
-# Las variables globales MYSQL y SFTP son diccionarios listos para usar en
-# mysql.connector.connect() y en la sesión Paramiko respectivamente.
-# Las rutas RUTA_* definen los paths de los CSV intermedios de entrada/salida.
-# _ANO_ACTUAL se usa como valor por defecto en el segmento de temporadas (seg6).
-# Las constantes _COLS_VACIAS_CAB y _COLS_VACIAS_LIN definen qué columnas del
-# ERP deben dejarse vacías en el CSV final (no rellenarse con '0').
+# Se lee desde config_etl (config.yaml + config.local.yaml + variables de
+# entorno). Todas las rutas son absolutas.
 # =============================================================================
-with open('config/config.yaml', 'r', encoding='utf-8') as f:
-    CONFIG = yaml.safe_load(f)
-
 MYSQL = CONFIG['mysql']
 SFTP  = CONFIG['sftp']
 
-RUTA_CABECERA_API    = 'data/entrada/cabecera.csv' # que pasa si no existe este archivo? se cae el proceso?
-RUTA_LINEAS_API      = 'data/entrada/lineas.csv' # y esto en que sftp se va a insert
-RUTA_CABECERA_SALIDA = 'data/salida/cabecera_erp.csv' # y esto en que sftp se va a insertar?
-RUTA_LINEAS_SALIDA   = 'data/salida/lineas_erp.csv' #
+RUTA_CABECERA_API    = ruta('entrada_cabecera')
+RUTA_LINEAS_API      = ruta('entrada_lineas')
+RUTA_CABECERA_SALIDA = ruta('salida_cabecera')
+RUTA_LINEAS_SALIDA   = ruta('salida_lineas')
+RUTA_ERRORES_SALIDA  = ruta('salida_errores')
 
 _ANO_ACTUAL = str(datetime.now().year)
+
 
 # Columnas de cabecera que el ERP espera vacías (no se rellenan con ceros ni valores por defecto)
 _COLS_VACIAS_CAB = {
@@ -231,58 +237,66 @@ def leer_csv(ruta, nombre):
 # insertarlos en MySQL o generar los CSV de salida.
 # =============================================================================
 
+
+
+# =============================================================================
+# NORMALIZACION
+# =============================================================================
+
+def _normalizar_fechas(serie):
+    """
+    Convierte fechas a DD/MM/YYYY. FIX v9.0: si una fecha no se puede
+    interpretar (ej: 31/02/2026) se conserva el texto ORIGINAL para que el
+    validador la reporte como invalida, en vez de dejarla vacia.
+    """
+    texto = serie.astype(str).str.strip()
+    parseadas = pd.to_datetime(texto, format='%d/%m/%Y', errors='coerce')
+    iso = pd.to_datetime(texto, format='%Y-%m-%d', errors='coerce')
+    parseadas = parseadas.fillna(iso)
+    return parseadas.dt.strftime('%d/%m/%Y').where(parseadas.notna(), serie)
+
+
 def normalizar_cabecera(df):
     """
-    Estandariza el DataFrame de cabecera aplicando las siguientes transformaciones:
-      1. Agrega columna FECHA_CARGA_ETL con la fecha de ejecución actual (DD/MM/YYYY).
-      2. Convierte columnas de fecha (Fecha Factura, Fecha Contable y sus variantes
-         en snake_case) al formato DD/MM/YYYY usando pandas con dayfirst=True.
-      3. Detecta y elimina duplicados por número de factura conservando el primer
-         registro encontrado, registrando en log la reducción de filas.
+    Estandariza el DataFrame de cabecera:
+      1. Agrega FECHA_CARGA_ETL con la fecha de ejecucion.
+      2. Normaliza las fechas a DD/MM/YYYY (sin ocultar fechas invalidas).
+    FIX v9.0: ya no elimina duplicados en silencio; el validador los marca
+    como ERROR para que queden registrados.
     """
     logger.info('Normalizando Cabecera...')
     df = df.copy()
-
-    # Agregar columna con fecha de carga para trazabilidad
     df['FECHA_CARGA_ETL'] = datetime.now().strftime('%d/%m/%Y')
-
-    # Normalizar todas las variantes de columnas de fecha al formato DD/MM/YYYY
     for col in ['Fecha Factura', 'fecha_factura', 'Fecha Contable', 'fecha_contable']:
         if col in df.columns:
-            df[col] = pd.to_datetime(df[col], errors='coerce', dayfirst=True).dt.strftime('%d/%m/%Y')
-
-    # Eliminar duplicados por número de factura manteniendo el primer registro
-    col_nro = 'nro_factura' if 'nro_factura' in df.columns else 'Nro Factura'
-    if col_nro in df.columns and df.duplicated(subset=[col_nro]).any():
-        n_antes = len(df)
-        df = df.drop_duplicates(subset=[col_nro], keep='first')
-        logger.warning(f'Cabecera deduplicada en normalizar: {n_antes} -> {len(df)} filas')
-
+            df[col] = _normalizar_fechas(df[col])
     logger.info(f'Cabecera normalizada: {len(df)} filas')
     return df
 
 
 def normalizar_lineas(df):
     """
-    Estandariza el DataFrame de líneas aplicando las siguientes transformaciones:
-      1. Ordena físicamente las filas por número de factura y número de línea.
-      2. Reasigna correlativos de línea de forma secuencial (1, 2, 3...) por cada
-         factura usando groupby + cumcount, garantizando que no haya huecos ni
-         duplicados en la numeración de líneas dentro de cada documento.
+    Ordena las lineas por documento y numero de linea, y las renumera
+    1, 2, 3... por documento. FIX v9.0: el orden es NUMERICO ('2' antes que
+    '10'); antes se ordenaba como texto.
     """
     logger.info('Normalizando Lineas...')
     df = df.copy()
-
     col_nro = 'nro_factura' if 'nro_factura' in df.columns else 'Nro Factura'
     col_lin = 'nro_linea'   if 'nro_linea'   in df.columns else 'Nro. Linea'
-
-    # Ordenar y renumerar líneas secuencialmente por factura
-    if col_nro in df.columns and col_lin in df.columns:
-        df = df.sort_values([col_nro, col_lin]).reset_index(drop=True)
-        df[col_lin] = df.groupby(col_nro).cumcount() + 1
-
+    if col_nro in df.columns and col_lin in df.columns and len(df):
+        orden = pd.to_numeric(df[col_lin], errors='coerce').fillna(0)
+        df = df.assign(_orden=orden).sort_values([col_nro, '_orden'], kind='stable')
+        df = df.drop(columns='_orden').reset_index(drop=True)
+        df[col_lin] = (df.groupby(col_nro).cumcount() + 1).astype(str)
     logger.info(f'Lineas normalizadas: {len(df)} filas')
     return df
+
+
+def _fecha_iso(val):
+    """FIX v9.0: MySQL (columnas DATE) exige YYYY-MM-DD. Retorna None si no es fecha."""
+    fecha = validador.parse_fecha(val)
+    return fecha.strftime('%Y-%m-%d') if fecha else None
 
 
 # =============================================================================
@@ -298,6 +312,7 @@ def conectar_mysql():
     En caso de fallo loguea el error y relanza la excepción para que el
     flujo principal pueda manejarlo correctamente.
     """
+    import mysql.connector   # solo se necesita en modo produccion
     try:
         conn = mysql.connector.connect(**MYSQL)
         logger.info('Conexion MySQL establecida')
@@ -446,6 +461,31 @@ def crear_tablas(conn):
         ')'
     )
 
+    # FIX v9.0: catalogo de combinaciones contables. Antes NO se creaba en
+    # ningun lado y el validador aprobaba todo en "modo permisivo".
+    cursor.execute(
+        'CREATE TABLE IF NOT EXISTS flexfield_combinaciones ('
+        'seg1_compania VARCHAR(10) NOT NULL,'
+        'seg2_cuenta   VARCHAR(20) NOT NULL,'
+        'seg3_ceco     VARCHAR(10) NOT NULL,'
+        'descripcion   VARCHAR(200),'
+        "vigente       CHAR(1) DEFAULT 'S',"
+        'PRIMARY KEY (seg1_compania, seg2_cuenta, seg3_ceco)'
+        ')'
+    )
+    cursor.execute('SELECT COUNT(*) FROM flexfield_combinaciones')
+    if cursor.fetchone()[0] == 0:
+        maestro = ruta('catalogo_combinaciones')
+        if os.path.exists(maestro):
+            df_cat = pd.read_csv(maestro, sep=';', dtype=str, keep_default_na=False, encoding='utf-8-sig')
+            cursor.executemany(
+                'INSERT INTO flexfield_combinaciones '
+                '(seg1_compania, seg2_cuenta, seg3_ceco, descripcion, vigente) VALUES (%s,%s,%s,%s,%s)',
+                [(r.seg1_compania, r.seg2_cuenta, r.seg3_ceco, r.descripcion, r.vigente or 'S')
+                 for r in df_cat.itertuples()]
+            )
+            logger.info(f'flexfield_combinaciones cargada desde {maestro}: {len(df_cat)} filas')
+
     conn.commit()
     logger.info('Tablas verificadas/creadas correctamente.')
 
@@ -515,8 +555,9 @@ def insertar_cabecera(df, conn):
                     #limpieza de campos de texto y truncado a 200 chars en descripciones
                     limpiar(r.get('desc_tipo_documento')),
                     #limpieza de campos de fecha: si vienen vacíos se reemplazan por None para que MySQL los guarde como NULL
-                    limpiar(r.get('fecha_factura')        or r.get('Fecha Factura')),
-                    limpiar(r.get('fecha_contable')       or r.get('Fecha Contable')),
+                    # FIX v9.0: MySQL (DATE) exige YYYY-MM-DD; antes se enviaba DD/MM/YYYY
+                    _fecha_iso(r.get('fecha_factura')     or r.get('Fecha Factura')),
+                    _fecha_iso(r.get('fecha_contable')    or r.get('Fecha Contable')),
                     #limpieza de campos de texto y truncado a 200 chars en descripciones
                     limpiar(r.get('nro_proveedor')        or r.get('Nro Proveedor')),
                     limpiar(r.get('nombre_proveedor')     or r.get('Nombre Proveedor')),
@@ -980,7 +1021,7 @@ def generar_csv_salida(df_cab, df_lin):
                            cols_forzar_vacio=_COLS_FORZAR_VACIO_LIN)
 
     # Escribir archivos CSV en la carpeta de salida
-    os.makedirs('data/salida', exist_ok=True)
+    os.makedirs(os.path.dirname(RUTA_CABECERA_SALIDA), exist_ok=True)
     final_cab.to_csv(RUTA_CABECERA_SALIDA, sep=';', index=False, encoding='utf-8-sig')
     final_lin.to_csv(RUTA_LINEAS_SALIDA,   sep=';', index=False, encoding='utf-8-sig')
 
@@ -1012,8 +1053,9 @@ def subir_csv_sftp(n_cab, n_lin):
     """
     if n_cab == 0 and n_lin == 0:
         logger.info("SFTP: archivos CSV sin filas, no se sube nada.")
-        return
+        return True
 
+    import paramiko   # solo se necesita en modo produccion
     cliente = None
     sftp    = None
     try:
@@ -1026,6 +1068,12 @@ def subir_csv_sftp(n_cab, n_lin):
         )
         sftp    = cliente.open_sftp()
         ruta_in = f"{SFTP['ruta_salida'].rstrip('/')}/in/"
+        # FIX v9.1: si la carpeta in/ no existe, sftp.put fallaba. Se crea.
+        try:
+            sftp.stat(ruta_in)
+        except IOError:
+            sftp.mkdir(ruta_in.rstrip('/'))
+            logger.info(f"SFTP: carpeta {ruta_in} creada")
 
         # Limpiar CSVs anteriores en la carpeta remota para evitar duplicados en el ERP
         try:
@@ -1047,8 +1095,11 @@ def subir_csv_sftp(n_cab, n_lin):
             f"SFTP: subidos -> {prefijo}_Cabecera.csv ({n_cab} filas), "
             f"{prefijo}_Lineas.csv ({n_lin} filas)"
         )
+        return True
     except Exception as e:
+        # FIX v9.1: antes el error se registraba pero el ciclo informaba exito.
         logger.error(f"Error SFTP: {e}")
+        return False
     finally:
         # Garantizar cierre de sesiones independientemente del resultado
         if sftp:    sftp.close()
@@ -1074,127 +1125,220 @@ def registrar_control(conn, cab_ins, lin_ins, estado, detalle=''):
         logger.error(f"No se pudo registrar en etl_control: {e}")
 
 
+
+# =============================================================================
+# SALIDAS DE VALIDACION
+# =============================================================================
+
+def escribir_errores_csv(hallazgos):
+    """Escribe data/salida/errores_validacion.csv con cada error/advertencia."""
+    os.makedirs(os.path.dirname(RUTA_ERRORES_SALIDA), exist_ok=True)
+    df = pd.DataFrame(hallazgos, columns=['nro_factura', 'nro_linea', 'nivel', 'detalle'])
+    df.to_csv(RUTA_ERRORES_SALIDA, sep=';', index=False, encoding='utf-8-sig')
+    logger.info(f'Errores de validacion: {len(df)} hallazgos -> {RUTA_ERRORES_SALIDA}')
+
+
+def imprimir_resumen(df_cab_val, resumen, hallazgos, n_enviados, n_respuestas, duracion_ms):
+    """Resumen legible en consola (pensado para mostrar en vivo en la defensa)."""
+    linea = '=' * 72
+    print('\n' + linea)
+    print(' RESULTADO DE LA VALIDACION')
+    print(linea)
+    print(f" Documentos procesados : {len(df_cab_val)}")
+    print(f" Aprobados (VALIDO)    : {resumen['cab_validas']}")
+    print(f" Con observaciones     : {resumen['cab_advertencias']}  (se envian, quedan PENDIENTES)")
+    print(f" Rechazados (ERROR)    : {resumen['cab_errores']}  (NO se envian al ERP)")
+    print(f" Lineas con error      : {resumen['lin_errores']} de "
+          f"{resumen['lin_validas'] + resumen['lin_advertencias'] + resumen['lin_errores']}")
+    print(f" Enviados al ERP       : {n_enviados}   |   Respuestas del ERP: {n_respuestas}")
+    print(f" Duracion              : {duracion_ms} ms")
+    errores = [h for h in hallazgos if h['nivel'] == validador.ERROR]
+    advertencias = [h for h in hallazgos if h['nivel'] == validador.ADVERTENCIA]
+    for titulo, lista in (('ERRORES', errores), ('ADVERTENCIAS', advertencias)):
+        if lista:
+            print('-' * 72)
+            print(f' {titulo}:')
+            for h in lista:
+                donde = h['nro_factura'] + (f" linea {h['nro_linea']}" if h['nro_linea'] else '')
+                print(f'   {donde:<22} {h["detalle"]}')
+    print(linea)
+    print(f' Detalle completo: {RUTA_ERRORES_SALIDA}')
+    print(linea + '\n')
+
+
+# =============================================================================
+# EXTRACCION
+# =============================================================================
+
+def extraer(modo, opciones):
+    """
+    Produccion: API RindeGastos v1+v2 (con respaldo en los CSV locales).
+    Demo: copia los archivos de entrada (por defecto data/demo/) a
+    data/entrada/, igual que si vinieran de la API, y los lee.
+    """
+    if modo == 'produccion':
+        from rinde_gastos import generar_csvs_desde_api
+        df_cab, df_lin = generar_csvs_desde_api()
+        if len(df_cab) > 0:
+            return df_cab, df_lin, 'API RindeGastos v1+v2'
+        logger.info('API sin datos. Se usan los CSV locales de data/entrada/.')
+        return leer_csv(RUTA_CABECERA_API, 'Cabecera'), leer_csv(RUTA_LINEAS_API, 'Lineas'), 'CSV local'
+
+    origen_cab = os.path.abspath(opciones.cabecera) if opciones.cabecera else ruta('demo_cabecera')
+    origen_lin = os.path.abspath(opciones.lineas) if opciones.lineas else ruta('demo_lineas')
+    df_cab = leer_csv(origen_cab, 'Cabecera')
+    df_lin = leer_csv(origen_lin, 'Lineas')
+    os.makedirs(os.path.dirname(RUTA_CABECERA_API), exist_ok=True)
+    df_cab.to_csv(RUTA_CABECERA_API, sep=';', index=False, encoding='utf-8-sig')
+    df_lin.to_csv(RUTA_LINEAS_API, sep=';', index=False, encoding='utf-8-sig')
+    return df_cab, df_lin, f'archivos {os.path.basename(origen_cab)} / {os.path.basename(origen_lin)}'
+
+
 # =============================================================================
 # MAIN
-# Función principal que orquesta secuencialmente los 9 pasos del flujo ETL:
-#   1. Extracción desde APIs v1 y v2 de RindeGastos (con fallback a CSV local)
-#   2. Normalización de cabecera y líneas
-#   3. Conexión a MySQL
-#   4. Validación de FlexFields contables
-#   5. Verificación de estructura de tablas
-#   6. Inserción en MySQL (idempotente por nro_factura/nro_linea)
-#   7. (implícito en paso 6) Registro de control de auditoría
-#   8. Generación de CSV de salida y transferencia SFTP al ERP
-#   9. Post-procesamiento de archivos .out devueltos por el ERP
-#
-# Los errores no críticos (ej: fallo en .out) se loguean sin detener el ciclo.
-# Los errores críticos se capturan en el bloque except externo y se loguean
-# con exc_info=True para incluir el traceback completo.
-# La conexión MySQL se cierra siempre en el bloque finally interno.
+# Pasos del ciclo:
+#   1. Extraccion (API o archivos de entrada)
+#   2. Normalizacion
+#   3. Catalogo de combinaciones + validacion
+#   4. Persistencia en MySQL (solo produccion)
+#   5. CSV para el ERP, SOLO con documentos no rechazados
+#   6. Transferencia SFTP y lectura de respuestas .out (real o simulada)
+#   7. Publicacion del resultado en el panel web
 # =============================================================================
 
-def main():
+def main(opciones):
+    inicio = time.time()
+    modo = (opciones.modo or CONFIG['modo']).lower()
+    cfg_val = CONFIG['validacion']
     logger.info('=' * 60)
-    logger.info('ETL AUX ERP - Iniciando ciclo')
+    logger.info(f'ETL AUX ERP - Iniciando ciclo (modo {modo.upper()})')
     logger.info('=' * 60)
 
-    # Garantizar existencia de directorios necesarios antes de iniciar
-    for directorio in ('logs', 'data/salida', 'data/out', 'data/entrada'):
-        os.makedirs(directorio, exist_ok=True)
-
+    conn_mysql = None
+    panel = None
     try:
-        # ── PASO 1: Extracción desde APIs v1 y v2 de RindeGastos ────────────
-        logger.info('--- PASO 1: Obteniendo datos desde API v1 y v2 ---')
-        df_cab, df_lin = generar_csvs_desde_api()
-
-        # Fallback: si la API no devuelve datos, intentar leer CSV locales previos
+        logger.info('--- PASO 1: Extraccion ---')
+        df_cab, df_lin, origen = extraer(modo, opciones)
+        logger.info(f'Origen de los datos: {origen}')
         if len(df_cab) == 0:
-            logger.info('API sin datos. Intentando leer CSV locales...')
-            try:
-                df_cab = leer_csv(RUTA_CABECERA_API, 'Cabecera')
-                df_lin = leer_csv(RUTA_LINEAS_API,   'Lineas')
-            except FileNotFoundError:
-                logger.info('Sin datos en APIs ni CSV locales. Fin del ciclo.')
-                return
-            except Exception as e:
-                logger.info(f'CSV local vacio o invalido ({e}). Fin del ciclo.')
-                return
-            if len(df_cab) == 0:
-                logger.info('CSV local existe pero esta vacio. Fin del ciclo.')
-                return
+            logger.info('No hay documentos para procesar. Fin del ciclo.')
+            return 0
 
-        # ── PASO 2: Normalización de estructuras de datos ────────────────────
-        logger.info('--- PASO 2: Normalizando datos ---')
+        logger.info('--- PASO 2: Normalizacion ---')
         df_cab = normalizar_cabecera(df_cab)
         df_lin = normalizar_lineas(df_lin)
 
-        # ── PASO 3: Conexión a MySQL ─────────────────────────────────────────
-        logger.info('--- PASO 3: Conectando a MySQL ---')
-        conn = conectar_mysql()
+        logger.info('--- PASO 3: Validacion ---')
+        catalogo = None
+        if modo == 'produccion':
+            conn_mysql = conectar_mysql()
+            crear_tablas(conn_mysql)
+        else:
+            catalogo = validador.cargar_combinaciones_csv(ruta('catalogo_combinaciones'))
+        df_cab_val, df_lin_val, resumen = validador.validar_csv(
+            df_cab, df_lin, conn=conn_mysql, combinaciones=catalogo,
+            tolerancia=float(cfg_val.get('tolerancia_cuadratura', 1)),
+            divisas_permitidas=cfg_val.get('divisas_permitidas'),
+            exigir_catalogo=bool(cfg_val.get('exigir_catalogo', True)),
+        )
+        hallazgos = validador.detalle_mensajes(df_cab_val, df_lin_val)
+        escribir_errores_csv(hallazgos)
 
-        try:
-            # ── PASO 4: Validación de FlexFields contables ───────────────────
-            logger.info('--- PASO 4: Validando Flexfields ---')
-            df_cab_val, df_lin_val, resumen_val = validador.validar_csv(df_cab, df_lin, conn)
+        if conn_mysql is not None:
+            logger.info('--- PASO 4: Insertando en MySQL ---')
+            cab_ins = insertar_cabecera(df_cab_val, conn_mysql)
+            lin_ins = insertar_lineas(df_lin_val, conn_mysql)
+            registrar_control(conn_mysql, cab_ins, lin_ins, 'ok',
+                              f"Cab[V:{resumen['cab_validas']} A:{resumen['cab_advertencias']} "
+                              f"E:{resumen['cab_errores']}]")
 
-            # ── PASO 5: Verificación y creación de tablas MySQL ──────────────
-            logger.info('--- PASO 5: Verificando tablas ---')
-            crear_tablas(conn)
+        logger.info('--- PASO 5: Generando CSV para el ERP (sin documentos rechazados) ---')
+        df_cab_ok, df_lin_ok, rechazados = validador.documentos_enviables(df_cab_val, df_lin_val)
+        if rechazados:
+            logger.warning(f'{len(rechazados)} documentos retenidos por errores: {", ".join(sorted(rechazados))}')
+        n_cab, n_lin = generar_csv_salida(df_cab_ok, df_lin_ok)
 
-            # ── PASO 6: Inserción en MySQL ────────────────────────────────────
-            logger.info('--- PASO 6: Insertando en MySQL ---')
-            cab_ins = insertar_cabecera(df_cab_val, conn)
-            lin_ins = insertar_lineas(df_lin_val,   conn)
+        logger.info('--- PASO 6: Transferencia al ERP y respuestas ---')
+        registros_erp = []
+        envio_ok = True
+        if modo == 'produccion':
+            envio_ok = subir_csv_sftp(n_cab, n_lin)
+            conn_mysql.close()
+            conn_mysql = None
+            espera = float(SFTP.get('espera_respuesta_segundos') or 0)
+            if envio_ok and n_cab > 0 and espera > 0:
+                logger.info(f'Esperando {espera:.0f} s la respuesta .out del ERP...')
+                time.sleep(espera)
+            try:
+                registros_erp = procesador_out_erp.procesar_out_erp()
+            except Exception as e:
+                logger.error(f'Error en procesador .out (no critico): {e}')
+        elif n_cab > 0:
+            carpeta = ruta('sftp_simulado')
+            erp_simulado.transferir(RUTA_CABECERA_SALIDA, RUTA_LINEAS_SALIDA, carpeta)
+            carpeta_out = erp_simulado.procesar_en_erp(carpeta)
+            registros_erp = procesador_out_erp.procesar_out_local(carpeta_out)
 
-            # Construir resumen de auditoría con resultados del validador flexfield
-            detalle = (
-                f"APIs:v1+v2 | "
-                f"Flexfield -> Cab[V:{resumen_val['cab_validas']} "
-                f"A:{resumen_val['cab_advertencias']} E:{resumen_val['cab_errores']}] "
-                f"Lin[V:{resumen_val['lin_validas']} "
-                f"A:{resumen_val['lin_advertencias']} E:{resumen_val['lin_errores']}]"
-            )
-            registrar_control(conn, cab_ins, lin_ins, 'ok', detalle)
+        duracion_ms = int((time.time() - inicio) * 1000)
+        hay_errores = resumen['cab_errores'] > 0 or resumen['lin_errores'] > 0
+        estado_corrida = 'FALLIDO' if not envio_ok else 'CON_ERRORES' if hay_errores else 'EXITOSO'
+        if not envio_ok:
+            logger.error('No se pudieron transferir los archivos al ERP. Corrida marcada como FALLIDO.')
 
-            # ── PASO 8: Generación de CSV de salida y transferencia SFTP ─────
-            logger.info('--- PASO 8: Generando CSV y subiendo al SFTP ---')
-            n_cab_csv, n_lin_csv = generar_csv_salida(df_cab_val, df_lin_val)
-            subir_csv_sftp(n_cab_csv, n_lin_csv)
+        if not opciones.sin_panel:
+            logger.info('--- PASO 7: Publicando resultados en el panel web ---')
+            panel = panel_db.conectar(CONFIG['database_url'], ruta('panel_sqlite'))
+            if opciones.limpiar_panel or CONFIG['panel'].get('limpiar_antes_de_publicar'):
+                panel_db.limpiar_panel(panel)
+            panel_db.publicar_validacion(panel, df_cab_val, df_lin_val, enviado=envio_ok)
+            panel_db.publicar_respuestas_erp(panel, registros_erp)
+            panel_db.registrar_control(panel, estado_corrida, len(df_cab_val), duracion_ms)
 
-        finally:
-            # Siempre cerrar la conexión MySQL al terminar el bloque try
-            conn.close()
-            logger.info('Conexion MySQL cerrada.')
-
-        # ── PASO 9: Post-procesamiento de respuestas .out del ERP ────────────
-        logger.info('--- PASO 9: Procesando respuestas .out del ERP ---')
-        try:
-            procesador_out_erp.procesar_out_erp()
-        except Exception as e:
-            # Error no crítico: el ETL ya completó su carga; el .out se reintentará
-            logger.error(f'Error en procesador .out (no critico): {e}')
+        imprimir_resumen(df_cab_val, resumen, hallazgos, n_cab if envio_ok else 0,
+                         len(registros_erp), duracion_ms)
+        return 0 if envio_ok else 1
 
     except Exception as e:
         logger.error(f'Error critico en el ciclo principal: {e}', exc_info=True)
+        if not opciones.sin_panel:
+            try:
+                panel = panel or panel_db.conectar(CONFIG['database_url'], ruta('panel_sqlite'))
+                panel.rollback()
+                panel_db.registrar_control(panel, 'FALLIDO', 0, int((time.time() - inicio) * 1000))
+            except Exception as e2:
+                logger.error(f'No se pudo registrar la corrida fallida en el panel: {e2}')
+        return 1
+    finally:
+        if conn_mysql is not None:
+            conn_mysql.close()
+        if panel is not None:
+            panel.close()
+        logger.info('ETL AUX ERP - Ciclo finalizado.')
 
-    logger.info('ETL AUXILIARES ERP - Ciclo finalizado.')
-    logger.info('=' * 60)
+
+def _argumentos(argv=None):
+    p = argparse.ArgumentParser(description='ETL Auxiliares ERP')
+    p.add_argument('--modo', choices=['demo', 'produccion'], help='Sobreescribe el modo de config.yaml')
+    p.add_argument('--perfil', help="Perfil de config/perfiles/ (ej: 'simulado'); lo lee config_etl")
+    p.add_argument('--cabecera', help='CSV de cabecera a validar (modo demo)')
+    p.add_argument('--lineas', help='CSV de lineas a validar (modo demo)')
+    p.add_argument('--una-vez', action='store_true', help='Ejecuta un solo ciclo y termina')
+    p.add_argument('--cada-horas', type=float, default=1.0, help='Intervalo entre ciclos (default 1 h)')
+    p.add_argument('--limpiar-panel', action='store_true', help='Borra las facturas del panel antes de publicar')
+    p.add_argument('--sin-panel', action='store_true', help='No publica en la base del panel')
+    return p.parse_args(argv)
 
 
-# =============================================================================
-# PUNTO DE ENTRADA
-# Cuando el script se ejecuta directamente (no importado como módulo):
-#   1. Registra inicio del planificador automático.
-#   2. Ejecuta main() de inmediato para no esperar la primera hora.
-#   3. Configura schedule para repetir main() cada 1 hora.
-#   4. Entra en bucle infinito que comprueba tareas pendientes cada 60 segundos.
-# =============================================================================
 if __name__ == '__main__':
-    logger.info('Automatizacion iniciada: ETL correra cada 1 hora.')
-    main()
+    opciones = _argumentos()
+    modo = (opciones.modo or CONFIG['modo']).lower()
+    if opciones.una_vez or modo == 'demo':
+        sys.exit(main(opciones))
 
-    schedule.every(1).hours.do(main)
-
+    # FIX v9.0: ciclo programado con pausa (antes: while True sin sleep, CPU 100%)
+    intervalo = max(opciones.cada_horas, 0.01) * 3600
+    logger.info(f'Automatizacion iniciada: el ETL correra cada {opciones.cada_horas} hora(s).')
     while True:
-        schedule.run_pending()
-        time.sleep(60)
+        main(opciones)
+        opciones.limpiar_panel = False
+        time.sleep(intervalo)

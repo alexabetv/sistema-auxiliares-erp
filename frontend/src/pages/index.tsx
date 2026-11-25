@@ -6,7 +6,7 @@ import AuthLayout from "@/layouts/AuthLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import TvnLogo from "@/components/ui/TvnLogo";
+import AuxErpLogo from "@/components/ui/AuxErpLogo";
 
 export default function Login() {
   const router = useRouter();
@@ -43,7 +43,7 @@ export default function Login() {
         {/* Columna izquierda: Branding (Solo Desktop) */}
         <div className="hidden lg:flex items-center justify-center bg-muted h-screen">
           <div className="flex flex-col items-center space-y-4">
-            <TvnLogo width={200} />
+            <AuxErpLogo size="lg" />
             <p className="text-sm text-gray-500 font-medium">
               Sistema de gestion de facturas (demo con datos ficticios)
             </p>
@@ -105,7 +105,7 @@ export default function Login() {
             </Button>
 
             <p className="text-xs text-gray-400 text-center">
-              Usuario de prueba: definido al correr <code>pnpm prisma db seed</code> (ver .env)
+              Usuario de prueba: definido en las variables SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD
             </p>
 
             <footer className="pt-4 text-xs text-gray-400 text-center">

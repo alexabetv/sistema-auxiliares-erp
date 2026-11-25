@@ -2,7 +2,8 @@
 
 /**
  * DashboardETL.tsx — Panel de Gestión de Facturas
- * Conectado a la base de datos real via /api/* (datos ficticios creados por el seed)
+ * Conectado a la base de datos via /api/*. Los estados, errores y respuestas del ERP
+ * los publica el ETL (etl/src/etl_aux_erp.py) con el resultado real de la validacion.
  */
 
 import { useEffect, useState, useCallback } from "react";
@@ -108,6 +109,12 @@ const useContadorAnimado = (valor: number, duracion = 1000) => {
   return count;
 };
 
+const FilaVacia = ({ columnas, texto }: { columnas: number; texto: string }) => (
+  <TableRow>
+    <TableCell colSpan={columnas} className="text-center py-12 text-gray-400">{texto}</TableCell>
+  </TableRow>
+);
+
 const SkeletonRow = () => (
   <TableRow className="animate-pulse">
     {Array.from({ length: 7 }).map((_, i) => (
@@ -136,9 +143,9 @@ export default function DashboardETL() {
   const router = useRouter();
 
   const [facturas,    setFacturas]    = useState<Factura[]>([]);
-  const [errores,     setErrores]     = useState<ErrorETL[]>([]);
+  const [errores,     setErrores]     = useState<ErrorETL[] | null>(null);
   const [respuestas,  setRespuestas]  = useState<Respuesta[]>([]);
-  const [control,     setControl]     = useState<ControlETL[]>([]);
+  const [control,     setControl]     = useState<ControlETL[] | null>(null);
   const [resumen,     setResumen]     = useState<Resumen>({ total_facturas: 0, aprobadas: 0, rechazadas: 0, pendientes: 0, con_respuesta_erp: 0, total_monto: 0 });
   const [tab,            setTab]            = useState<"facturas"|"errores"|"respuestas"|"control">("facturas");
   const [cargando,       setCargando]       = useState(true);
@@ -165,14 +172,19 @@ export default function DashboardETL() {
   const cargarFacturas = useCallback(async () => {
     setCargando(true);
     try {
-      const [resFacturas, resRespuestas] = await Promise.all([
+      const [resFacturas, resRespuestas, resErrores, resControl] = await Promise.all([
         fetch("/api/facturas"),
         fetch("/api/respuestas"),
+        fetch("/api/errores"),
+        fetch("/api/control"),
       ]);
+      if (!resFacturas.ok || !resRespuestas.ok) throw new Error();
       const dataFacturas: Factura[] = await resFacturas.json();
       const dataRespuestas: Respuesta[] = await resRespuestas.json();
       setFacturas(dataFacturas);
       setRespuestas(dataRespuestas);
+      setErrores(resErrores.ok ? await resErrores.json() : []);
+      setControl(resControl.ok ? await resControl.json() : []);
       setResumen(calcularResumen(dataFacturas, dataRespuestas.length));
       setHoraActualizacion(new Date().toLocaleTimeString("es-CL"));
     } catch {
@@ -227,13 +239,13 @@ export default function DashboardETL() {
 
   const cargarTab = async (t: typeof tab) => {
     setTab(t);
-    if (t === "errores" && !errores.length) {
+    if (t === "errores" && errores === null) {
       const res = await fetch("/api/errores");
-      if (res.ok) setErrores(await res.json());
+      setErrores(res.ok ? await res.json() : []);
     }
-    if (t === "control" && !control.length) {
+    if (t === "control" && control === null) {
       const res = await fetch("/api/control");
-      if (res.ok) setControl(await res.json());
+      setControl(res.ok ? await res.json() : []);
     }
   };
 
@@ -273,7 +285,7 @@ export default function DashboardETL() {
           <div className="flex justify-between items-center px-6 py-3">
             <div>
               <h1 className="font-bold text-red-600 text-lg leading-tight">Rendiciones</h1>
-              <p className="text-xs text-gray-400">Panel de gestión contable — datos ficticios</p>
+              <p className="text-xs text-gray-400">Panel de gestión contable — resultados del ETL (datos ficticios)</p>
             </div>
             <div className="flex items-center gap-3">
               {horaActualizacion && (
@@ -372,7 +384,12 @@ export default function DashboardETL() {
                             <TableCell className="max-w-[180px] truncate text-sm" title={f.nombreProveedor}>{f.nombreProveedor}</TableCell>
                             <TableCell className="text-right font-semibold tabular-nums">${fmt(f.importeFactura)}</TableCell>
                             <TableCell className="text-gray-500 text-sm">{new Date(f.fechaFactura).toLocaleDateString("es-CL")}</TableCell>
-                            <TableCell><EstadoBadge estado={f.estadoFlexfield} /></TableCell>
+                            <TableCell className="max-w-[260px]">
+                              <EstadoBadge estado={f.estadoFlexfield} />
+                              {f.estadoFlexfield !== "APROBADO" && f.descripcionEstado && (
+                                <p className="mt-1 text-xs text-gray-500 line-clamp-2" title={f.descripcionEstado}>{f.descripcionEstado}</p>
+                              )}
+                            </TableCell>
                             <TableCell>
                               <Button size="sm" variant="ghost" className="text-blue-600 hover:text-blue-700 hover:bg-blue-50 text-xs" onClick={() => verLineas(f.nroFactura)}>Ver detalle</Button>
                             </TableCell>
@@ -393,10 +410,10 @@ export default function DashboardETL() {
               <Table>
                 <TableHeader className="bg-red-50"><TableRow><TableHead>Factura</TableHead><TableHead>Motivo del error</TableHead><TableHead>Fecha</TableHead></TableRow></TableHeader>
                 <TableBody>
-                  {errores.length === 0 ? Array.from({ length: 3 }).map((_, i) => <SkeletonRow key={i} />) : errores.map((e, idx) => (
+                  {errores === null ? Array.from({ length: 3 }).map((_, i) => <SkeletonRow key={i} />) : errores.length === 0 ? <FilaVacia columnas={3} texto="No hay errores registrados. Ejecuta el ETL para validar archivos." /> : errores.map((e, idx) => (
                     <TableRow key={idx}>
                       <TableCell className="font-mono">{e.nroFactura}</TableCell>
-                      <TableCell><span className="flex items-center gap-2 text-red-600"><AlertCircle className="w-4 h-4 flex-shrink-0" />{e.motivo}</span></TableCell>
+                      <TableCell><span className={`flex items-center gap-2 ${e.motivo.startsWith("[ADVERTENCIA]") ? "text-amber-600" : "text-red-600"}`}><AlertCircle className="w-4 h-4 flex-shrink-0" />{e.motivo}</span></TableCell>
                       <TableCell className="text-gray-500">{new Date(e.fecha).toLocaleDateString("es-CL")}</TableCell>
                     </TableRow>
                   ))}
@@ -413,11 +430,11 @@ export default function DashboardETL() {
               <Table>
                 <TableHeader className="bg-blue-50"><TableRow><TableHead>Factura</TableHead><TableHead>Estado en ERP</TableHead><TableHead>Fecha respuesta</TableHead></TableRow></TableHeader>
                 <TableBody>
-                  {respuestas.length === 0 ? Array.from({ length: 3 }).map((_, i) => <SkeletonRow key={i} />) : respuestas.map((r, idx) => (
+                  {cargando ? Array.from({ length: 3 }).map((_, i) => <SkeletonRow key={i} />) : respuestas.length === 0 ? <FilaVacia columnas={3} texto="Aún no hay respuestas del ERP." /> : respuestas.map((r, idx) => (
                     <TableRow key={idx}>
                       <TableCell className="font-mono">{r.nroFactura}</TableCell>
                       <TableCell>
-                        <span className={`px-2 py-1 rounded text-xs font-bold ${r.estadoErp === "CONTABILIZADO" ? "bg-green-100 text-green-700" : r.estadoErp === "REVISION_ERP" ? "bg-amber-100 text-amber-700" : "bg-blue-100 text-blue-700"}`}>{r.estadoErp}</span>
+                        <span className={`px-2 py-1 rounded text-xs font-bold ${r.estadoErp === "CONTABILIZADO" ? "bg-green-100 text-green-700" : r.estadoErp === "RECHAZADO_ERP" ? "bg-red-100 text-red-700" : r.estadoErp === "REVISION_ERP" ? "bg-amber-100 text-amber-700" : "bg-blue-100 text-blue-700"}`}>{r.estadoErp}</span>
                       </TableCell>
                       <TableCell className="text-gray-500">{new Date(r.fechaRespuesta).toLocaleDateString("es-CL")}</TableCell>
                     </TableRow>
@@ -435,7 +452,7 @@ export default function DashboardETL() {
               <Table>
                 <TableHeader className="bg-purple-50"><TableRow><TableHead>ID</TableHead><TableHead>Fecha ejecución</TableHead><TableHead>Estado</TableHead><TableHead className="text-right">Registros</TableHead><TableHead className="text-right">Duración</TableHead></TableRow></TableHeader>
                 <TableBody>
-                  {control.length === 0 ? Array.from({ length: 3 }).map((_, i) => <SkeletonRow key={i} />) : control.map((c) => (
+                  {control === null ? Array.from({ length: 3 }).map((_, i) => <SkeletonRow key={i} />) : control.length === 0 ? <FilaVacia columnas={5} texto="El ETL aún no se ha ejecutado." /> : control.map((c) => (
                     <TableRow key={c.id}>
                       <TableCell className="font-mono text-gray-400 text-xs">{c.id.slice(0,8)}</TableCell>
                       <TableCell>{new Date(c.fechaEjecucion).toLocaleString("es-CL")}</TableCell>

@@ -1,7 +1,14 @@
-# Nunca subir configuraciones con credenciales reales
+# Credenciales reales: solo en config.local.yaml (config.yaml no tiene secretos)
 config/config.local.yaml
-config/config.yaml
 .env
 __pycache__/
 *.pyc
 logs/
+
+# Archivos generados en cada corrida (data/demo y data/maestros SI se versionan)
+data/entrada/
+data/salida/
+data/out/
+data/sftp_simulado/
+*.db
+data/sftp_docker/

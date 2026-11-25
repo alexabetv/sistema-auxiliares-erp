@@ -1,0 +1,45 @@
+# =============================================================================
+# Perfil "simulado": modo PRODUCCION completo, en tu computador, contra:
+#   - herramientas/simulador_sistemas_externos.py  (API Rinde Gastos + ERP)
+#   - etl/docker-compose.yml                        (MySQL 8 + servidor SFTP)
+#   - frontend/docker-compose.yml                   (PostgreSQL del panel)
+#
+# Uso:  python src/etl_aux_erp.py --perfil simulado --una-vez
+# Todas las credenciales de este archivo son de prueba, solo para contenedores
+# locales. No corresponden a ningun sistema real.
+# =============================================================================
+modo: produccion
+
+rindegastos_v1:
+  api_url:   'http://localhost:8085/v1'
+  api_key:   'clave-simulada-demo'
+  page_size: 10          # paginas chicas para que se note la paginacion
+  timeout:   10
+
+rindegastos_v2:
+  api_url:   'http://localhost:8085/v2'
+  api_key:   'clave-simulada-demo'
+  page_size: 10
+  timeout:   10
+
+mysql:
+  host:     '127.0.0.1'
+  port:     3306
+  user:     'etl'
+  password: 'etl_pass'
+  database: 'AuxiliaresERP'
+  charset:  'utf8mb4'
+
+sftp:
+  host:         '127.0.0.1'
+  port:         2222
+  user:         'erp'
+  password:     'erp_pass'
+  ruta_salida:  '/upload'       # el ETL sube a /upload/in/
+  ruta_entrada: '/upload/out'   # el ERP deja aqui sus .out
+  espera_respuesta_segundos: 5
+
+panel:
+  # Base del panel levantada con frontend/docker-compose.yml.
+  # Si defines la variable DATABASE_URL (ej: la de Railway), esa tiene prioridad.
+  database_url: 'postgresql://demo_user:demo_pass@localhost:5432/auxiliares_erp'

@@ -1,3 +1,7 @@
+# Entorno LOCAL completo: base de datos + panel web en modo desarrollo.
+#   docker compose up
+# Luego, en otra terminal, ejecuta el ETL para validar archivos y publicar
+# resultados en esta base (ver README.md de la raiz).
 services:
   db:
     image: postgres:16-alpine
@@ -8,7 +12,7 @@ services:
       - POSTGRES_PASSWORD=demo_pass
       - POSTGRES_DB=auxiliares_erp
     ports:
-      - "5432:5432"
+      - "5432:5432"   # el ETL se conecta por localhost:5432
     volumes:
       - db_data:/var/lib/postgresql/data
     healthcheck:
@@ -18,22 +22,32 @@ services:
       retries: 10
 
   app:
-    container_name: next-app
+    container_name: auxiliares-erp-web
     build: .
     ports:
       - "3000:3000"
-    env_file:
-      - .env
+    # Valores de demo (sin secretos reales). Ya no depende de un archivo .env.
     environment:
+      - DATABASE_URL=postgresql://demo_user:demo_pass@db:5432/auxiliares_erp
+      - NEXTAUTH_URL=http://localhost:3000
+      - NEXTAUTH_SECRET=solo-para-desarrollo-local-cambiar-en-railway
+      - SEED_ADMIN_EMAIL=admin@demo.local
+      - SEED_ADMIN_PASSWORD=Demo1234!
+      - SEED_ADMIN_NAME=Administrador Demo
       - CHOKIDAR_USEPOLLING=true
+      # El Dockerfile fija NODE_ENV=production (para Railway). Aqui se corre
+      # "next dev", que necesita development; si no, las paginas dan error 500.
+      - NODE_ENV=development
     depends_on:
       db:
         condition: service_healthy
     volumes:
       - .:/app
-      - /app/node_modules # Evita conflictos con dependencias
-      - /app/.next # Mantiene el cache de compilacion en el host
-    command: sh -c "pnpm prisma migrate deploy && pnpm prisma db seed && pnpm run dev"
+      - /app/node_modules
+      - /app/.next
+    # El bind mount reemplaza la carpeta del contenedor, por eso se vuelve a
+    # generar el cliente Prisma antes de levantar el modo desarrollo.
+    command: sh -c "pnpm prisma generate && pnpm prisma migrate deploy && pnpm prisma db seed && pnpm exec next dev -H 0.0.0.0 -p 3000"
     restart: unless-stopped
 
 volumes:

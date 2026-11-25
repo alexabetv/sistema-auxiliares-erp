@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Home, LogOut, ChevronUp } from "lucide-react";
 import Link from "next/link";
-import TvnLogo from "@/components/ui/TvnLogo";
+import AuxErpLogo from "@/components/ui/AuxErpLogo";
 
 const menuItems = [
   { title: "Inicio", url: "/admin", icon: Home },
@@ -41,7 +41,7 @@ export function AppSidebar() {
               className="data-[slot=sidebar-menu-button]:!p-1.5"
             >
               <a href="/">
-                <TvnLogo width={50} />
+                <AuxErpLogo size="sm" />
               </a>
             </SidebarMenuButton>
           </SidebarMenuItem>

@@ -1,7 +1,8 @@
 node_modules
 .next
 dist
-# pnpm-lock.yaml
-.env.local
 .env
+.env.local
+src/generated
 .DS_Store
+.pnpm-store

@@ -1,130 +1,156 @@
-# Cómo desplegar este proyecto en internet (sin saber de servidores)
+# Cómo desplegar el proyecto en Railway
 
-Vamos a usar **Railway** (railway.com). Es una plataforma donde conectas tu código
-y ellos se encargan del servidor, la base de datos y te dan un link público
-(`algo.up.railway.app`). Tiene un plan gratuito de prueba con créditos, suficiente
-para una demo de tesis.
+Resultado final: un link público (`https://algo.up.railway.app`) con el panel web,
+y el ETL publicando en esa misma base de datos los resultados **reales** de la
+validación.
 
-No vamos a tocar la terminal de ningún servidor ni configurar nada de Linux: todo
-se hace haciendo clic en su página web.
-
----
-
-## Paso 0: Requisitos antes de empezar
-
-Necesitas que tu proyecto esté en **GitHub** (Railway se conecta a GitHub para
-desplegar). Si nunca has usado Git/GitHub:
-
-1. Crea una cuenta gratis en [github.com](https://github.com)
-2. Instala [GitHub Desktop](https://desktop.github.com/) (tiene interfaz visual,
-   no requiere usar comandos)
-3. Abre GitHub Desktop → "Add Local Repository" → selecciona la carpeta
-   `Tesis-Auxiliares-ERP` en tu computador
-4. Si te pide "crear un repositorio", acepta
-5. Haz clic en "Publish repository" (puedes dejarlo como **privado**, no hace
-   falta que sea público)
-
-**Importante:** antes de publicar, verifica que el archivo `.gitignore` dentro de
-`frontend/` exista (ya viene incluido) — eso evita que subas sin querer el archivo
-`.env` con secretos. Si en algún momento ves que GitHub Desktop quiere subir un
-archivo llamado `.env` o `config.yaml` con contraseñas reales, detente y avísame.
+```
+ Tu computador (o Railway)            Railway
+ ┌──────────────────────┐   escribe   ┌────────────┐   lee   ┌─────────────┐
+ │ ETL Python (etl/)    │ ──────────► │ PostgreSQL │ ◄────── │ Panel web   │
+ │ valida los archivos  │             └────────────┘         │ (frontend/) │
+ └──────────────────────┘                                    └─────────────┘
+```
 
 ---
 
-## Paso 1: Crear cuenta en Railway
+## Paso 0: Subir el proyecto a GitHub
 
-1. Ve a [railway.com](https://railway.com) → "Login" → entra con tu cuenta de GitHub
-2. Railway te pedirá autorizar el acceso a tus repositorios — acepta
+1. Copia esta versión corregida del proyecto sobre la carpeta de tu repositorio
+   (reemplaza los archivos).
+2. Antes de hacer commit, revisa con GitHub Desktop que **no** aparezcan:
+   `frontend/.env`, `etl/config/config.local.yaml`, `etl/data/entrada/`,
+   `etl/data/salida/`. Ya están en `.gitignore`.
+3. **Sí** deben subirse: `etl/config/config.yaml` (ya no tiene contraseñas),
+   `etl/data/demo/` y `etl/data/maestros/`.
+4. Haz "Commit" y luego "Push".
+
+> Si alguna vez subiste a GitHub `config.yaml` con credenciales reales de TVN,
+> esas credenciales siguen en el historial de git. Avísale a TVN para que las
+> cambien, o crea un repositorio nuevo desde cero con esta versión.
 
 ---
 
-## Paso 2: Crear el proyecto y la base de datos
+## Paso 1: Crear el proyecto y la base de datos
 
-1. En el dashboard de Railway, clic en **"New Project"**
-2. Elige **"Provision PostgreSQL"** (esto crea la base de datos, sin configurar nada)
-3. Dentro del mismo proyecto, clic en **"New"** → **"GitHub Repo"** → elige tu
-   repositorio `Tesis-Auxiliares-ERP`
-4. Railway va a intentar desplegar la raíz del repositorio, pero el proyecto real
-   está en la subcarpeta `frontend`. En el servicio que acaba de crear, ve a
-   **Settings → Root Directory** y escribe:
+1. Entra a [railway.com](https://railway.com) con tu cuenta de GitHub.
+2. Haz clic en **New Project → Deploy PostgreSQL**. Esto crea un servicio llamado `Postgres`.
+
+---
+
+## Paso 2: Desplegar el panel web
+
+1. En el mismo proyecto: **Create → GitHub Repo →** elige tu repositorio.
+2. En el servicio nuevo, ve a **Settings → Source → Root Directory** y escribe la
+   ruta de la carpeta del frontend dentro del repositorio, por ejemplo:
    ```
    sistema-auxiliares-erp/frontend
    ```
-   (ajusta la ruta según cómo quedó tu carpeta dentro del repositorio)
-
----
-
-## Paso 3: Configurar las variables de entorno
-
-En el servicio del frontend (no en el de la base de datos), ve a la pestaña
-**"Variables"** y agrega:
+3. Railway detecta el `Dockerfile` de esa carpeta y lo usa. Ese archivo instala,
+   compila, aplica las migraciones, crea el usuario demo y levanta la app.
+   **Deja vacío "Custom Build Command" y "Custom Start Command"** (en
+   Settings → Build y Settings → Deploy). Si habías puesto el comando de la guía
+   anterior, bórralo: con él la app no arranca.
+4. En la pestaña **Variables** agrega:
 
 | Variable | Valor |
 |---|---|
-| `DATABASE_URL` | Clic en "Add Reference" → elige la variable `DATABASE_URL` de tu servicio Postgres (Railway la conecta automáticamente) |
-| `NEXTAUTH_URL` | La URL pública que te dio Railway, ej: `https://tu-app.up.railway.app` (la ves en Settings → Networking → "Generate Domain" si aún no la tienes) |
-| `NEXTAUTH_SECRET` | Un texto aleatorio largo. Puedes usar el mismo que ya está en tu `.env` local, o generar uno nuevo en [este generador](https://generate-secret.vercel.app/32) |
-| `SEED_ADMIN_EMAIL` | `admin@demo.local` (o el correo que prefieras) |
-| `SEED_ADMIN_PASSWORD` | Una contraseña a tu elección |
+| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (Railway lo reemplaza por la URL interna de la base) |
+| `NEXTAUTH_URL` | La URL pública del paso 5, por ejemplo `https://tu-app.up.railway.app` |
+| `NEXTAUTH_SECRET` | Un texto aleatorio largo (puedes generarlo en <https://generate-secret.vercel.app/32>) |
+| `SEED_ADMIN_EMAIL` | `admin@demo.local` |
+| `SEED_ADMIN_PASSWORD` | La contraseña que usarás en la demo |
 | `SEED_ADMIN_NAME` | `Administrador Demo` |
 
+5. En **Settings → Networking**, haz clic en **Generate Domain**. Si Railway te
+   pide un puerto, escribe `3000`. Copia la URL que te entrega, pégala en
+   `NEXTAUTH_URL` y guarda (Railway vuelve a desplegar).
+6. Abre la URL y entra con tu usuario. El panel aparecerá **vacío**: es lo
+   esperado, porque todavía no se ha ejecutado el ETL.
+
 ---
 
-## Paso 4: Configurar cómo arranca la app
+## Paso 3: Ejecutar el ETL (elige una opción)
 
-Railway detecta automáticamente que es un proyecto Next.js y sabe instalar
-dependencias y compilarlo. Solo falta decirle que, antes de arrancar, cree las
-tablas y cargue los datos ficticios:
+### Opción A (recomendada para la defensa): desde tu computador
 
-1. Ve a **Settings → Deploy**
-2. En **"Custom Start Command"** escribe:
+Así la comisión ve el ETL funcionando en vivo en tu pantalla.
+
+1. En Railway, abre el servicio **Postgres → Variables** y copia el valor de
+   **`DATABASE_PUBLIC_URL`**. Usa esa y no `DATABASE_URL`: la interna solo
+   funciona dentro de Railway.
+2. En tu computador (necesitas Python 3.10 o superior):
+
+**Windows (PowerShell):**
+```powershell
+cd sistema-auxiliares-erp\etl
+pip install -r requirements.txt
+$env:DATABASE_URL = "postgresql://postgres:XXXX@XXXX.proxy.rlwy.net:12345/railway"
+python src\etl_aux_erp.py --limpiar-panel
+```
+
+**Mac / Linux:**
+```bash
+cd sistema-auxiliares-erp/etl
+pip install -r requirements.txt
+export DATABASE_URL="postgresql://postgres:XXXX@XXXX.proxy.rlwy.net:12345/railway"
+python src/etl_aux_erp.py --limpiar-panel
+```
+
+3. Refresca el panel web (botón **Actualizar**): verás 40 documentos con sus
+   estados reales, los errores con su motivo, las respuestas del ERP y la corrida
+   registrada en "Control ETL".
+
+### Opción B: como un servicio más dentro de Railway
+
+Úsala si quieres que todo quede en la nube.
+
+1. **Create → GitHub Repo →** el mismo repositorio.
+2. En **Settings → Source → Root Directory**: `sistema-auxiliares-erp/etl`
+3. En **Settings → Deploy → Custom Start Command**:
    ```
-   npx prisma migrate deploy && npx prisma db seed && npm run start
+   python src/etl_aux_erp.py --limpiar-panel
    ```
-3. Guarda. Railway va a volver a desplegar automáticamente.
+4. En **Settings → Deploy → Restart Policy**, elige **Never**. El ETL hace una
+   corrida y termina; no es un servidor que deba quedar encendido.
+5. En **Variables**: `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`.
+6. Opcional: en **Settings → Cron Schedule** escribe `0 * * * *` para que se
+   ejecute cada hora, como en producción.
+
+Cada vez que hagas **Deploy** (o se cumpla el horario del cron), el ETL valida
+los archivos y actualiza el panel.
 
 ---
 
-## Paso 5: Generar tu dominio público
+## Probar todo en tu computador antes (opcional)
 
-1. Ve a **Settings → Networking**
-2. Clic en **"Generate Domain"**
-3. Te va a dar un link tipo `https://tesis-auxiliares-erp-production.up.railway.app`
-4. Ese es el link que puedes mostrar en tu defensa de tesis — funciona desde
-   cualquier computador o celular con internet, no necesitas tener tu PC prendido.
-
----
-
-## Paso 6: Probarlo
-
-1. Abre el link que te dio Railway
-2. Inicia sesión con el correo y contraseña que pusiste en `SEED_ADMIN_EMAIL` /
-   `SEED_ADMIN_PASSWORD`
-3. Deberías ver el panel con las facturas ficticias ya cargadas
-
-Si algo falla, en Railway ve a la pestaña **"Deployments" → el despliegue más
-reciente → "View Logs"**: ahí aparece el error exacto. Cópialo y lo revisamos.
+```bash
+cd sistema-auxiliares-erp/frontend
+docker compose up          # base de datos + panel en http://localhost:3000
+```
+En otra terminal:
+```bash
+cd sistema-auxiliares-erp/etl
+pip install -r requirements.txt
+# Windows: $env:DATABASE_URL = "postgresql://demo_user:demo_pass@localhost:5432/auxiliares_erp"
+export DATABASE_URL="postgresql://demo_user:demo_pass@localhost:5432/auxiliares_erp"
+python src/etl_aux_erp.py --limpiar-panel
+```
 
 ---
 
-## Preguntas frecuentes
+## Si algo falla
 
-**¿Esto cuesta dinero?**
-Railway da créditos gratis al crear la cuenta, suficientes para una demo. Si se
-acaban, te pide una tarjeta para seguir (plan desde ~5 USD/mes). Para el día de
-tu defensa de tesis, el plan gratuito alcanza de sobra.
+- **El build del panel falla en Railway:** ve a Deployments → el despliegue →
+  **Build Logs** y copia el error. Lo más probable es una diferencia de versión
+  de alguna dependencia. Para evitarlo, ejecuta `pnpm install` una vez en tu
+  computador dentro de `frontend/` y sube el `pnpm-lock.yaml` actualizado.
+- **El login vuelve a la pantalla de inicio:** revisa que `NEXTAUTH_URL` sea
+  exactamente la URL pública, con `https://` y sin `/` al final.
+- **El ETL dice "could not connect":** estás usando `DATABASE_URL` en vez de
+  `DATABASE_PUBLIC_URL`, o la copiaste incompleta.
+- **El panel no muestra facturas:** el ETL aún no se ha ejecutado contra esa
+  base. Sigue el Paso 3.
 
-**¿Y el ETL en Python (`etl/`)? ¿También hay que desplegarlo?**
-No es necesario para la demo. El panel web ya muestra los datos como si el ETL
-ya hubiera corrido (eso es justamente lo que hace `prisma db seed`). Si quieres
-mostrar el ETL funcionando en vivo durante la defensa, lo más simple es correrlo
-desde tu propio computador (`python src/generar_datos_demo.py`) apuntando a la
-base de datos de Railway — para eso, copia el valor de `DATABASE_URL` desde
-Railway (pestaña del servicio Postgres → "Connect") y pégalo como variable de
-entorno en tu computador antes de correr el script.
-
-**¿Puedo seguir trabajando en el proyecto localmente y que se actualice solo?**
-Sí. Cada vez que subas cambios a GitHub (con GitHub Desktop: "Commit" +
-"Push"), Railway detecta el cambio y vuelve a desplegar automáticamente.
-EOF
-echo listo
+**¿Cuesta dinero?** Railway entrega créditos de prueba al crear la cuenta;
+alcanzan para la demo. Los dos o tres servicios consumen poco.
