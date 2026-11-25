@@ -35,6 +35,9 @@ services:
       - SEED_ADMIN_PASSWORD=Demo1234!
       - SEED_ADMIN_NAME=Administrador Demo
       - CHOKIDAR_USEPOLLING=true
+      # Next 15 vigila archivos con watchpack: sin sondeo no ve los cambios
+      # hechos en Windows a traves del volumen montado.
+      - WATCHPACK_POLLING=true
       # El Dockerfile fija NODE_ENV=production (para Railway). Aqui se corre
       # "next dev", que necesita development; si no, las paginas dan error 500.
       - NODE_ENV=development

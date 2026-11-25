@@ -1,9 +1,10 @@
 // Graficos del panel (recharts). Al hacer clic en un segmento o barra se
 // filtra la tabla de documentos.
 import {
-  Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart,
+  Bar, BarChart, Brush, CartesianGrid, Cell, Legend, Pie, PieChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
+import { useMemo } from "react";
 import { COLOR_ESTADO, ETIQUETA_ESTADO, EstadoFactura } from "./tipos";
 import { Cargando, SinDatos } from "./Estados";
 import { cn } from "@/lib/utils";
@@ -19,9 +20,14 @@ export function GraficoEstados({
   activo: EstadoFactura | null;
   onElegir: (e: EstadoFactura) => void;
 }) {
-  const datos = (["APROBADO", "PENDIENTE", "RECHAZADO"] as EstadoFactura[])
-    .map((e) => ({ estado: e, nombre: ETIQUETA_ESTADO[e], valor: conteo[e] }))
-    .filter((d) => d.valor > 0);
+  // Memorizado: si los datos cambian de identidad, recharts repite la animacion
+  const datos = useMemo(
+    () =>
+      (["APROBADO", "PENDIENTE", "RECHAZADO"] as EstadoFactura[])
+        .map((e) => ({ estado: e, nombre: ETIQUETA_ESTADO[e], valor: conteo[e] }))
+        .filter((d) => d.valor > 0),
+    [conteo],
+  );
   const total = datos.reduce((s, d) => s + d.valor, 0);
 
   return (
@@ -42,6 +48,7 @@ export function GraficoEstados({
                   innerRadius="58%"
                   outerRadius="90%"
                   paddingAngle={2}
+                  animationDuration={600}
                   stroke="#fff"
                   strokeWidth={2}
                   onClick={(_, i) => onElegir(datos[i].estado)}
@@ -134,6 +141,7 @@ export function GraficoReglas({
                   fill={clave === "errores" ? "#dc2626" : "#f59e0b"}
                   radius={clave === "advertencias" ? [0, 4, 4, 0] : 0}
                   className="cursor-pointer"
+                  animationDuration={500}
                   onClick={(_, i) => onElegir(datos[i].id)}
                 >
                   {datos.map((d) => (
@@ -150,6 +158,99 @@ export function GraficoReglas({
         </div>
       )}
     </Tarjeta>
+  );
+}
+
+// ── Evolucion por fecha del documento ─────────────────────────────────────────
+export interface DatoDia {
+  dia: string; // aaaa-mm-dd
+  etiqueta: string; // dd-mm
+  APROBADO: number;
+  PENDIENTE: number;
+  RECHAZADO: number;
+}
+
+export function GraficoEvolucion({
+  datos,
+  cargando,
+  medida,
+  onMedida,
+  rango,
+  onRango,
+}: {
+  datos: DatoDia[];
+  cargando: boolean;
+  medida: "cantidad" | "monto";
+  onMedida: (m: "cantidad" | "monto") => void;
+  rango: [number, number] | null; // indices dentro de datos
+  onRango: (r: [number, number] | null) => void;
+}) {
+  const fmtEje = (v: number) =>
+    medida === "monto" ? (v >= 1_000_000 ? `$${(v / 1_000_000).toFixed(1)}M` : `$${Math.round(v / 1000)}k`) : String(v);
+  return (
+    <div className="rounded-xl border bg-white p-4 shadow-sm">
+      <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-800">Evolución por fecha del documento</h2>
+          <p className="text-[11px] text-slate-400">Arrastra los extremos del selector inferior para filtrar la tabla por rango de fechas.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          {rango && (
+            <button onClick={() => onRango(null)} className="text-xs font-medium text-red-700 hover:underline">Quitar rango</button>
+          )}
+          <div className="inline-flex rounded-lg border p-0.5 text-xs" role="group" aria-label="Medida del gráfico">
+            {(["cantidad", "monto"] as const).map((m) => (
+              <button
+                key={m}
+                onClick={() => onMedida(m)}
+                aria-pressed={medida === m}
+                className={cn("rounded-md px-2.5 py-1 font-medium transition-colors", medida === m ? "bg-slate-800 text-white" : "text-slate-500 hover:text-slate-800")}
+              >
+                {m === "cantidad" ? "Documentos" : "Monto"}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      {cargando ? (
+        <Cargando filas={4} />
+      ) : datos.length === 0 ? (
+        <SinDatos titulo="Sin documentos para graficar" />
+      ) : (
+        <div className="h-[230px]">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={datos} margin={{ left: 0, right: 8, top: 4, bottom: 0 }} barCategoryGap={2}>
+              <CartesianGrid vertical={false} stroke="#e2e8f0" />
+              <XAxis dataKey="etiqueta" tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} minTickGap={12} />
+              <YAxis tickFormatter={fmtEje} allowDecimals={false} width={52} tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} />
+              <Tooltip
+                cursor={{ fill: "#f1f5f9" }}
+                formatter={(v, n) => [medida === "monto" ? `$${Math.round(Number(v)).toLocaleString("es-CL")}` : `${v} doc.`, ETIQUETA_ESTADO[n as EstadoFactura] ?? n]}
+                labelFormatter={(l, p) => (p?.[0]?.payload?.dia ? new Date(`${p[0].payload.dia}T12:00:00`).toLocaleDateString("es-CL", { weekday: "long", day: "numeric", month: "long" }) : l)}
+              />
+              {(["APROBADO", "PENDIENTE", "RECHAZADO"] as EstadoFactura[]).map((e, i, arr) => (
+                <Bar key={e} dataKey={e} stackId="d" fill={COLOR_ESTADO[e]} radius={i === arr.length - 1 ? [3, 3, 0, 0] : 0} isAnimationActive={false} />
+              ))}
+              {datos.length > 3 && (
+                <Brush
+                  dataKey="etiqueta"
+                  height={22}
+                  stroke="#94a3b8"
+                  travellerWidth={8}
+                  startIndex={rango?.[0] ?? 0}
+                  endIndex={rango?.[1] ?? datos.length - 1}
+                  onChange={(r) => {
+                    const s = r.startIndex ?? 0;
+                    const f = r.endIndex ?? datos.length - 1;
+                    onRango(s === 0 && f === datos.length - 1 ? null : [s, f]);
+                  }}
+                />
+              )}
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+    </div>
   );
 }
 

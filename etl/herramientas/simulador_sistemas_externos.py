@@ -295,7 +295,14 @@ def iniciar_api(puerto, api_key=API_KEY_POR_DEFECTO, fallar_una_vez=False, hoy=N
 def vigilar_erp(carpeta_sftp, detener, intervalo=1.0):
     import erp_simulado
     carpeta_in = os.path.join(carpeta_sftp, 'in')
+    # Los CSV que ya estaban en in/ al arrancar son de corridas anteriores y
+    # ya tienen respuesta: se marcan como vistos para no responderlos de nuevo
+    # (antes, reiniciar el simulador duplicaba las respuestas del ERP).
     vistos = {}
+    if os.path.isdir(carpeta_in):
+        for nombre in os.listdir(carpeta_in):
+            if nombre.endswith('_Cabecera.csv'):
+                vistos[nombre] = os.path.getmtime(os.path.join(carpeta_in, nombre))
     while not detener.is_set():
         if os.path.isdir(carpeta_in):
             for nombre in os.listdir(carpeta_in):

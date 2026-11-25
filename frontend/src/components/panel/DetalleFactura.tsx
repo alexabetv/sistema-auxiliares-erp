@@ -1,8 +1,10 @@
 // Panel lateral con todo lo de un documento: cabecera, lineas (IVA aparte),
 // errores y advertencias con enlace a la politica, y respuesta del ERP.
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
-import { BookOpen, CheckCircle2, ExternalLink, Scale, Send, XCircle } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  BookOpen, Check, CheckCircle2, ChevronLeft, ChevronRight, ExternalLink, Link2, Scale, Send, XCircle,
+} from "lucide-react";
 import {
   Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle,
 } from "@/components/ui/sheet";
@@ -21,29 +23,59 @@ export default function DetalleFactura({
   onCerrar,
   puedeEditar,
   onCambiarEstado,
+  posicion,
+  onAnterior,
+  onSiguiente,
+  version = 0,
 }: {
   nro: string | null;
   onCerrar: () => void;
   puedeEditar: boolean;
   onCambiarEstado: (nros: string[], estado: EstadoFactura) => Promise<boolean>;
+  posicion?: { indice: number; total: number } | null; // dentro de la lista filtrada
+  onAnterior?: () => void;
+  onSiguiente?: () => void;
+  version?: number; // cambia cuando el panel recarga datos -> refresca el detalle
 }) {
+  const [copiado, setCopiado] = useState(false);
+  const copiar = async () => {
+    if (!nro) return;
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}/admin?doc=${encodeURIComponent(nro)}`);
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 1500);
+    } catch {
+      /* el portapapeles puede estar bloqueado; no es critico */
+    }
+  };
   const [carga, setCarga] = useState<Carga<Detalle>>({ estado: "cargando" });
   const [guardando, setGuardando] = useState(false);
 
+  const [refrescando, setRefrescando] = useState(false);
+  const hayDatos = useRef(false);
+
+  // Si ya hay un documento en pantalla (navegar anterior/siguiente, recarga),
+  // se mantiene visible atenuado en vez de volver al esqueleto.
   const cargar = useCallback(async (n: string) => {
-    setCarga({ estado: "cargando" });
+    if (hayDatos.current) setRefrescando(true);
+    else setCarga({ estado: "cargando" });
     try {
-      const res = await fetch(`/api/facturas/${encodeURIComponent(n)}/detalle`);
+      const res = await fetch(`/api/facturas/${encodeURIComponent(n)}/detalle`, { cache: "no-store" });
       if (!res.ok) throw new Error(res.status === 404 ? "El documento ya no existe en el panel." : `Error ${res.status}`);
       setCarga({ estado: "listo", datos: await res.json() });
+      hayDatos.current = true;
     } catch (e) {
       setCarga({ estado: "error", mensaje: (e as Error).message });
+      hayDatos.current = false;
+    } finally {
+      setRefrescando(false);
     }
   }, []);
 
   useEffect(() => {
     if (nro) cargar(nro);
-  }, [nro, cargar]);
+    else hayDatos.current = false;
+  }, [nro, cargar, version]);
 
   const cambiar = async (estado: EstadoFactura) => {
     if (!nro) return;
@@ -56,15 +88,38 @@ export default function DetalleFactura({
   return (
     <Sheet open={nro !== null} onOpenChange={(o) => !o && onCerrar()}>
       <SheetContent side="right" className="w-full gap-0 overflow-y-auto p-0 sm:max-w-xl">
-        <SheetHeader className="sticky top-0 z-10 border-b bg-white px-5 py-4">
-          <SheetTitle className="font-mono text-lg">{nro}</SheetTitle>
-          <SheetDescription>Detalle del documento: cabecera, líneas, hallazgos del ETL y respuesta del ERP.</SheetDescription>
+        <SheetHeader className="sticky top-0 z-10 border-b bg-white/95 px-5 py-4 backdrop-blur">
+          <div className="flex items-center gap-2 pr-8">
+            <SheetTitle className="font-mono text-lg">{nro}</SheetTitle>
+            <button
+              onClick={copiar}
+              className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              aria-label="Copiar enlace a este documento"
+              title="Copiar enlace a este documento"
+            >
+              {copiado ? <Check className="h-4 w-4 text-green-600" /> : <Link2 className="h-4 w-4" />}
+            </button>
+            {posicion && (
+              <div className="ml-auto flex items-center gap-1">
+                <span className="mr-1 text-xs tabular-nums text-slate-400">{posicion.indice + 1} de {posicion.total}</span>
+                <Button variant="outline" size="icon" className="h-7 w-7" onClick={onAnterior} disabled={posicion.indice <= 0} aria-label="Documento anterior" title="Documento anterior (←)">
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <Button variant="outline" size="icon" className="h-7 w-7" onClick={onSiguiente} disabled={posicion.indice >= posicion.total - 1} aria-label="Documento siguiente" title="Documento siguiente (→)">
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
+          </div>
+          <SheetDescription>Cabecera, líneas, hallazgos del ETL y respuesta del ERP.</SheetDescription>
         </SheetHeader>
 
         {carga.estado === "cargando" && <Cargando filas={8} className="px-5" />}
         {carga.estado === "error" && <ErrorCarga mensaje={carga.mensaje} onReintentar={() => nro && cargar(nro)} />}
         {carga.estado === "listo" && (
-          <Contenido d={carga.datos} puedeEditar={puedeEditar} guardando={guardando} onCambiar={cambiar} />
+          <div className={cn("transition-opacity", refrescando && "pointer-events-none opacity-50")} aria-busy={refrescando}>
+            <Contenido d={carga.datos} puedeEditar={puedeEditar} guardando={guardando} onCambiar={cambiar} />
+          </div>
         )}
       </SheetContent>
     </Sheet>
@@ -97,6 +152,8 @@ function Contenido({
 
   return (
     <div className="space-y-5 px-5 py-4">
+      <Recorrido estado={c?.estadoFlexfield ?? null} descripcion={c?.descripcionEstado ?? ""} erp={respuesta?.estadoErp} />
+
       {/* Cabecera */}
       {c ? (
         <Bloque titulo="Cabecera">
@@ -213,6 +270,49 @@ function Contenido({
         )}
       </Bloque>
     </div>
+  );
+}
+
+// Recorrido del documento: ETL -> validacion -> envio al ERP -> respuesta
+type Paso = { titulo: string; detalle: string; tono: "ok" | "aviso" | "falla" | "espera" };
+
+function Recorrido({ estado, descripcion, erp }: { estado: EstadoFactura | null; descripcion: string; erp?: string }) {
+  const manual = /manualmente/i.test(descripcion);
+  const noEnviado = estado === "RECHAZADO" || estado === null || /NO enviado/i.test(descripcion);
+  const pasos: Paso[] = [
+    { titulo: "Recibido", detalle: "Leído por el ETL", tono: estado === null ? "falla" : "ok" },
+    {
+      titulo: "Validado",
+      detalle: estado === null ? "Sin cabecera" : manual ? "Cambio manual" : estado === "APROBADO" ? "Sin observaciones" : estado === "PENDIENTE" ? "Con advertencias" : "Con errores",
+      tono: estado === "APROBADO" ? "ok" : estado === "PENDIENTE" ? "aviso" : "falla",
+    },
+    { titulo: "Enviado al ERP", detalle: noEnviado ? "Retenido" : "Incluido en el CSV", tono: noEnviado ? "falla" : "ok" },
+    {
+      titulo: "Respuesta ERP",
+      detalle: erp === "CONTABILIZADO" ? "Contabilizado" : erp === "RECHAZADO_ERP" ? "Rechazado" : erp ? "En proceso" : noEnviado ? "No aplica" : "Esperando",
+      tono: erp === "CONTABILIZADO" ? "ok" : erp === "RECHAZADO_ERP" ? "falla" : "espera",
+    },
+  ];
+  const estilo = {
+    ok: "bg-green-500 text-white",
+    aviso: "bg-amber-500 text-white",
+    falla: "bg-red-500 text-white",
+    espera: "bg-slate-200 text-slate-500",
+  };
+  const linea = { ok: "bg-green-300", aviso: "bg-amber-300", falla: "bg-red-200", espera: "bg-slate-200" };
+  return (
+    <ol className="flex items-start" aria-label="Recorrido del documento">
+      {pasos.map((p, i) => (
+        <li key={p.titulo} className="relative flex flex-1 flex-col items-center text-center">
+          {i > 0 && <span className={cn("absolute right-1/2 top-3 h-0.5 w-full -translate-y-1/2", linea[pasos[i - 1].tono])} aria-hidden />}
+          <span className={cn("relative z-[1] flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold ring-4 ring-white", estilo[p.tono])}>
+            {p.tono === "ok" ? <Check className="h-3.5 w-3.5" /> : p.tono === "falla" ? <XCircle className="h-3.5 w-3.5" /> : i + 1}
+          </span>
+          <span className="mt-1.5 text-[11px] font-semibold text-slate-700">{p.titulo}</span>
+          <span className="text-[10px] text-slate-400">{p.detalle}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
 

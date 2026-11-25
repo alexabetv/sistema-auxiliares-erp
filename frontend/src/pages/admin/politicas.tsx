@@ -10,7 +10,9 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { leerPolitica, Politica } from "@/lib/politica";
 import { cn } from "@/lib/utils";
-import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Search, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, ChevronsDownUp, ChevronsUpDown, Link2, Search, X } from "lucide-react";
+import { useRouter } from "next/router";
+import { toast } from "sonner";
 
 export const getStaticProps: GetStaticProps<{ politica: Politica }> = async () => ({
   props: { politica: leerPolitica("politica-rendicion-gastos.md") },
@@ -33,6 +35,22 @@ export default function PaginaPoliticas({ politica }: { politica: Politica }) {
   const [buscar, setBuscar] = useState("");
   const [abiertas, setAbiertas] = useState<Set<string>>(new Set());
   const [activa, setActiva] = useState<string>("");
+  const [copiada, setCopiada] = useState<string>("");
+  const router = useRouter();
+
+  const copiarEnlace = async (id: string) => {
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}${window.location.pathname}#${id}`);
+      setCopiada(id);
+      toast.success("Enlace a la sección copiado");
+      setTimeout(() => setCopiada(""), 1500);
+    } catch {
+      toast.error("No se pudo copiar el enlace");
+    }
+  };
+
+  // Volver: si se llego desde el panel (p. ej. desde un error), regresa a la misma vista
+  const volver = () => (window.history.length > 1 ? router.back() : router.push("/admin"));
 
   const termino = buscar.trim().length >= 2 ? buscar.trim() : "";
 
@@ -82,6 +100,11 @@ export default function PaginaPoliticas({ politica }: { politica: Politica }) {
     <AdminLayout
       title={politica.titulo}
       subtitle={[politica.empresa, politica.version && `versión ${politica.version}`, politica.vigencia && `vigencia ${politica.vigencia}`].filter(Boolean).join(" · ")}
+      actions={
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={volver}>
+          <ArrowLeft className="h-4 w-4" /> Volver al panel
+        </Button>
+      }
     >
       <div className="grid gap-5 lg:grid-cols-[240px_minmax(0,1fr)]">
         {/* Indice lateral */}
@@ -171,7 +194,7 @@ export default function PaginaPoliticas({ politica }: { politica: Politica }) {
                   apagada && "opacity-50",
                 )}
               >
-                <h2>
+                <h2 className="group/titulo relative">
                   <button
                     onClick={() => { alternar(s.id); setActiva(s.id); }}
                     aria-expanded={abierta}
@@ -179,8 +202,16 @@ export default function PaginaPoliticas({ politica }: { politica: Politica }) {
                     className="flex w-full items-center gap-3 px-5 py-3.5 text-left"
                   >
                     <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xs font-bold text-slate-600">{s.numero}</span>
-                    <span className="flex-1 font-semibold text-slate-800">{resaltar(s.titulo, termino)}</span>
+                    <span className="flex-1 pr-8 font-semibold text-slate-800">{resaltar(s.titulo, termino)}</span>
                     <ChevronDown className={cn("h-5 w-5 text-slate-400 transition-transform", abierta && "rotate-180")} />
+                  </button>
+                  <button
+                    onClick={() => copiarEnlace(s.id)}
+                    className="absolute right-12 top-1/2 -translate-y-1/2 rounded p-1 text-slate-300 opacity-0 transition-opacity hover:bg-slate-100 hover:text-slate-700 focus-visible:opacity-100 group-hover/titulo:opacity-100"
+                    aria-label={`Copiar enlace a la sección ${s.numero}`}
+                    title="Copiar enlace a esta sección"
+                  >
+                    {copiada === s.id ? <Check className="h-4 w-4 text-green-600" /> : <Link2 className="h-4 w-4" />}
                   </button>
                 </h2>
                 {abierta && (
