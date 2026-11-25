@@ -14,20 +14,18 @@ validación.
 
 ---
 
-## Paso 0: Subir el proyecto a GitHub
+## Paso 0: Tener el proyecto en GitHub
 
-1. Copia esta versión corregida del proyecto sobre la carpeta de tu repositorio
-   (reemplaza los archivos).
-2. Antes de hacer commit, revisa con GitHub Desktop que **no** aparezcan:
-   `frontend/.env`, `etl/config/config.local.yaml`, `etl/data/entrada/`,
-   `etl/data/salida/`. Ya están en `.gitignore`.
-3. **Sí** deben subirse: `etl/config/config.yaml` (ya no tiene contraseñas),
-   `etl/data/demo/` y `etl/data/maestros/`.
-4. Haz "Commit" y luego "Push".
+Railway despliega desde GitHub. El repositorio **es** la carpeta
+`sistema-auxiliares-erp` (en su raíz están `frontend/`, `etl/` y este archivo).
 
-> Si alguna vez subiste a GitHub `config.yaml` con credenciales reales de TVN,
-> esas credenciales siguen en el historial de git. Avísale a TVN para que las
-> cambien, o crea un repositorio nuevo desde cero con esta versión.
+- Antes de cada commit, revisa que **no** aparezcan `frontend/.env`,
+  `etl/config/config.local.yaml`, `etl/data/entrada/` ni `etl/data/salida/`.
+  Ya están en `.gitignore`.
+- **Sí** se versionan: `etl/config/config.yaml` (solo valores de ejemplo),
+  `etl/data/demo/`, `etl/data/maestros/` y las migraciones de Prisma.
+- No subas documentos con datos personales (RUT, teléfono, dirección). La guía
+  1.5 de `docs/` está en `.gitignore` por ese motivo.
 
 ---
 
@@ -42,10 +40,12 @@ validación.
 
 1. En el mismo proyecto: **Create → GitHub Repo →** elige tu repositorio.
 2. En el servicio nuevo, ve a **Settings → Source → Root Directory** y escribe la
-   ruta de la carpeta del frontend dentro del repositorio, por ejemplo:
+   ruta de la carpeta del frontend **dentro del repositorio**:
    ```
-   sistema-auxiliares-erp/frontend
+   frontend
    ```
+   No escribas `sistema-auxiliares-erp/frontend`: esa carpeta es la raíz del
+   repositorio, y con esa ruta Railway no encuentra el `Dockerfile`.
 3. Railway detecta el `Dockerfile` de esa carpeta y lo usa. Ese archivo instala,
    compila, aplica las migraciones, crea el usuario demo y levanta la app.
    **Deja vacío "Custom Build Command" y "Custom Start Command"** (en
@@ -57,9 +57,9 @@ validación.
 |---|---|
 | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (Railway lo reemplaza por la URL interna de la base) |
 | `NEXTAUTH_URL` | La URL pública del paso 5, por ejemplo `https://tu-app.up.railway.app` |
-| `NEXTAUTH_SECRET` | Un texto aleatorio largo (puedes generarlo en <https://generate-secret.vercel.app/32>) |
+| `NEXTAUTH_SECRET` | Un texto aleatorio largo. Genéralo en tu computador: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
 | `SEED_ADMIN_EMAIL` | `admin@demo.local` |
-| `SEED_ADMIN_PASSWORD` | La contraseña que usarás en la demo |
+| `SEED_ADMIN_PASSWORD` | La contraseña que usarás en la demo. No uses `Demo1234!`: es la de desarrollo local y aparece en el README |
 | `SEED_ADMIN_NAME` | `Administrador Demo` |
 
 5. En **Settings → Networking**, haz clic en **Generate Domain**. Si Railway te
@@ -79,37 +79,44 @@ Así la comisión ve el ETL funcionando en vivo en tu pantalla.
 1. En Railway, abre el servicio **Postgres → Variables** y copia el valor de
    **`DATABASE_PUBLIC_URL`**. Usa esa y no `DATABASE_URL`: la interna solo
    funciona dentro de Railway.
-2. En tu computador (necesitas Python 3.10 o superior):
+2. En tu computador (Python 3.12, ver `etl/.python-version`):
 
 **Windows (PowerShell):**
 ```powershell
 cd sistema-auxiliares-erp\etl
+python -m venv .venv            # solo la primera vez
+.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 $env:DATABASE_URL = "postgresql://postgres:XXXX@XXXX.proxy.rlwy.net:12345/railway"
-python src\etl_aux_erp.py --limpiar-panel
+python src\etl_aux_erp.py --una-vez --limpiar-panel
 ```
 
 **Mac / Linux:**
 ```bash
 cd sistema-auxiliares-erp/etl
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 export DATABASE_URL="postgresql://postgres:XXXX@XXXX.proxy.rlwy.net:12345/railway"
-python src/etl_aux_erp.py --limpiar-panel
+python src/etl_aux_erp.py --una-vez --limpiar-panel
 ```
 
-3. Refresca el panel web (botón **Actualizar**): verás 40 documentos con sus
-   estados reales, los errores con su motivo, las respuestas del ERP y la corrida
-   registrada en "Control ETL".
+> `--una-vez` hace una sola corrida y termina. Sin esa opción, el ETL queda
+> repitiendo la corrida cada hora (como en producción) hasta que lo detengas.
+
+3. Refresca el panel web (botón **Actualizar**): verás **40 documentos** (los
+   archivos de `etl/data/demo/`) con sus estados reales, los errores con su
+   motivo y un enlace a la regla de la política, las respuestas del ERP y la
+   corrida registrada en "Control ETL".
 
 ### Opción B: como un servicio más dentro de Railway
 
 Úsala si quieres que todo quede en la nube.
 
 1. **Create → GitHub Repo →** el mismo repositorio.
-2. En **Settings → Source → Root Directory**: `sistema-auxiliares-erp/etl`
+2. En **Settings → Source → Root Directory**: `etl`
 3. En **Settings → Deploy → Custom Start Command**:
    ```
-   python src/etl_aux_erp.py --limpiar-panel
+   python src/etl_aux_erp.py --una-vez --limpiar-panel
    ```
 4. En **Settings → Deploy → Restart Policy**, elige **Never**. El ETL hace una
    corrida y termina; no es un servidor que deba quedar encendido.
@@ -128,14 +135,18 @@ los archivos y actualiza el panel.
 cd sistema-auxiliares-erp/frontend
 docker compose up          # base de datos + panel en http://localhost:3000
 ```
-En otra terminal:
+Usuario local: `admin@demo.local` / `Demo1234!`. En otra terminal:
 ```bash
 cd sistema-auxiliares-erp/etl
 pip install -r requirements.txt
 # Windows: $env:DATABASE_URL = "postgresql://demo_user:demo_pass@localhost:5432/auxiliares_erp"
 export DATABASE_URL="postgresql://demo_user:demo_pass@localhost:5432/auxiliares_erp"
-python src/etl_aux_erp.py --limpiar-panel
+python src/etl_aux_erp.py --una-vez --limpiar-panel
 ```
+
+Para probar el código de producción completo (API de Rinde Gastos, MySQL, SFTP
+y ERP simulados), sigue la sección "perfil simulado" de `etl/README.md`: debe dar
+36 documentos (28 aprobados, 1 pendiente, 7 rechazados) y 29 respuestas del ERP.
 
 ---
 
