@@ -2,6 +2,7 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { ReactNode } from "react";
 import { signOut } from "next-auth/react";
+import AuxErpLogo from "@/components/ui/AuxErpLogo";
 import { 
   LayoutDashboard, 
   LogOut 
@@ -29,7 +30,7 @@ export default function AdminLayout({ children, title }: AdminLayoutProps) {
     <div className="flex min-h-screen bg-slate-100">
       <aside className="w-64 bg-white border-r shadow-sm flex flex-col fixed h-full">
         <div className="p-6 border-b flex items-center justify-center">
-          <img src="/tvn-logo-full.png" alt="TVN Logo" className="h-10 object-contain" />
+          <AuxErpLogo size="md" />
         </div>
 
         <nav className="flex-1 p-4 space-y-2">
@@ -71,7 +72,6 @@ export default function AdminLayout({ children, title }: AdminLayoutProps) {
             <span className="text-sm font-medium text-slate-500 hidden md:block">
               Sistema de Gestión Contable
             </span>
-            <img src="/tvn-logo.png" alt="TVN Icon" className="h-8 w-auto" />
           </div>
         </header>
 

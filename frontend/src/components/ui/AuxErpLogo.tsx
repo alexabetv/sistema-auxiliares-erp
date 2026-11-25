@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 // --primary-foreground de globals.css), igual que botones y encabezados.
 const TAMANOS = {
   sm: "text-sm",
+  md: "text-2xl",
   lg: "text-4xl",
 };
 

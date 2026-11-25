@@ -1,7 +1,6 @@
 // src/pages/api/auth/[...nextauth].ts
-// Login real con usuario/contraseña contra la base de datos (datos ficticios,
-// creados por prisma/seed.ts). Reemplaza el Google OAuth @tvn.cl original,
-// que ya no se puede usar porque el autor ya no tiene acceso a esas cuentas.
+// Login con usuario/contraseña contra la tabla User de la base de datos
+// (usuarios ficticios creados por prisma/seed.ts; contraseñas con bcrypt).
 import NextAuth, { NextAuthOptions } from "next-auth";
 import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";

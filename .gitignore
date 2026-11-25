@@ -48,3 +48,5 @@ etl/config.yaml/
 
 # Documentos con datos personales (RUT); se guardan fuera del repo
 docs/**/1.5_GuiaEstudiante_Fase 1_Definicion Proyecto APT.docx
+# Términos de otra plataforma (plantilla original); no pertenecen al proyecto
+frontend/public/terms/
