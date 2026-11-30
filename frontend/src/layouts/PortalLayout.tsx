@@ -37,7 +37,7 @@ export default function PortalLayout({
   const iniciales = nombre.split(" ").slice(0, 2).map((p) => p[0]).join("").toUpperCase();
 
   return (
-    <div className="min-h-screen bg-background pb-20 sm:pb-0">
+    <div className="min-h-screen bg-background pb-20 sm:pb-0" data-reserva-barra>
       <Head><title>{`${title} · Portal AUX ERP`}</title></Head>
       <header className="fondo-marca sticky top-0 z-30 text-white shadow-lg shadow-red-900/15">
         <div className="trama-lineas pointer-events-none absolute inset-0 opacity-50" />

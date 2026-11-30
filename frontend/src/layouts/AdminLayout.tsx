@@ -107,7 +107,7 @@ export default function AdminLayout({ children, title, subtitle, actions }: Admi
   );
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background" data-reserva-barra>
       <Head><title>{`${title} · AUX ERP`}</title></Head>
 
       {/* Escritorio: menu fijo */}
