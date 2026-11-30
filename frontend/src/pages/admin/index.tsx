@@ -8,6 +8,9 @@
  * - Tarjetas y graficos filtran la tabla; los filtros se combinan.
  * - Teclado: Ctrl+K paleta, / buscar, j/k o flechas, Enter, ←/→, 1-4, r, x, ?.
  * - Actualizacion automatica opcional (30 s) que resalta lo que cambio.
+ * - Resumen ejecutivo (montos, tasa de envio al ERP, ultima corrida) y menu
+ *   Exportar: CSV de documentos, CSV de hallazgos e informe PDF, siempre con
+ *   los filtros que se estan viendo.
  */
 import { GetStaticProps } from "next";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -23,14 +26,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import Indicadores, { FiltroTarjeta } from "@/components/panel/Indicadores";
-import { DatoDia, DatoRegla, GraficoEstados, GraficoEvolucion, GraficoReglas } from "@/components/panel/Graficos";
+import { DatoDia, DatoRegla, DatoRendidor, GraficoEstados, GraficoEvolucion, GraficoReglas, GraficoRendidores } from "@/components/panel/Graficos";
+import ResumenEjecutivo from "@/components/panel/ResumenEjecutivo";
+import MenuExportar from "@/components/panel/MenuExportar";
 import DetalleFactura from "@/components/panel/DetalleFactura";
 import LineaTiempoETL from "@/components/panel/LineaTiempoETL";
 import TablaDocumentos, { ColumnaOrden, Direccion } from "@/components/panel/TablaDocumentos";
 import PaletaComandos, { AyudaAtajos, Comando, Kbd } from "@/components/panel/PaletaComandos";
 import { TablaErrores, TablaRespuestas } from "@/components/panel/TablasSecundarias";
 import { Cargando, ErrorCarga, SinDatos } from "@/components/panel/Estados";
-import { ETIQUETA_ESTADO, EstadoFactura, Factura, RespuestaERP } from "@/components/panel/tipos";
+import { ControlETL, ETIQUETA_ESTADO, EstadoFactura, Factura, RespuestaERP } from "@/components/panel/tipos";
+import { DatosExportacion, exportarCsvDocumentos, resumir } from "@/lib/exportar";
 import { useDatosPanel } from "@/hooks/useDatosPanel";
 import { useEstadoUrl } from "@/hooks/useEstadoUrl";
 import { Hallazgo, interpretarMotivo, REGLAS, reglaPorId, URL_POLITICA } from "@/lib/reglas";
@@ -229,7 +235,26 @@ export default function PanelRendiciones({ secciones }: { secciones: SeccionIndi
     return i === -1 || f === -1 ? null : [i, f];
   }, [datosDias, url.desde, url.hasta]);
 
-  const conErp = listaFacturas.filter((f) => erpPorDoc.has(f.nroFactura)).length;
+  const resumen = useMemo(() => resumir(listaFacturas, erpPorDoc), [listaFacturas, erpPorDoc]);
+  const conErp = resumen.conErp;
+
+  // Ranking: los 10 rendidores con mas monto, separado por estado
+  const datosRendidores: DatoRendidor[] = useMemo(() => {
+    const m = new Map<string, DatoRendidor>();
+    for (const f of listaFacturas) {
+      const d = m.get(f.nombreProveedor) ?? { nombre: f.nombreProveedor, APROBADO: 0, PENDIENTE: 0, RECHAZADO: 0, total: 0, documentos: 0 };
+      d[f.estadoFlexfield] += f.importeFactura;
+      d.total += f.importeFactura;
+      d.documentos++;
+      m.set(f.nombreProveedor, d);
+    }
+    return [...m.values()].sort((a, b) => b.total - a.total).slice(0, 10);
+  }, [listaFacturas]);
+
+  const ultimaCorrida: ControlETL | null = useMemo(() => {
+    if (control.estado !== "listo" || control.datos.length === 0) return null;
+    return control.datos.reduce((a, b) => (a.fechaEjecucion > b.fechaEjecucion ? a : b));
+  }, [control]);
 
   const filtradas = useMemo(() => {
     const q = (url.q ?? "").trim().toLowerCase();
@@ -333,20 +358,27 @@ export default function PanelRendiciones({ secciones }: { secciones: SeccionIndi
     setGuardando(false);
   };
 
+  // Lo que se exporta: los documentos filtrados y una descripcion de cada filtro
+  const datosExportacion = useCallback((): DatosExportacion => {
+    const filtros: string[] = [];
+    if (estado) filtros.push(`Estado: ${ETIQUETA_ESTADO[estado]}`);
+    if (regla) filtros.push(`Regla: ${reglaPorId(regla).nombre}`);
+    if (erp) filtros.push(erp === "CON" ? "Con respuesta del ERP" : "Sin respuesta del ERP");
+    if (url.desde || url.hasta) {
+      const f = (d?: string) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString("es-CL") : "…");
+      filtros.push(`Fechas: ${f(url.desde)} – ${f(url.hasta)}`);
+    }
+    if (url.q) filtros.push(`Búsqueda: «${url.q}»`);
+    return {
+      documentos: filtradas, totalSinFiltros: listaFacturas.length, hallazgos: hallazgosPorDoc, erp: erpPorDoc,
+      filtros, usuario: session?.user?.name ?? session?.user?.email ?? "Usuario del panel", ultimaCorrida,
+    };
+  }, [filtradas, listaFacturas.length, hallazgosPorDoc, erpPorDoc, estado, regla, erp, url.desde, url.hasta, url.q, session, ultimaCorrida]);
+
   const exportarCSV = useCallback(() => {
     if (filtradas.length === 0) return toast.warning("No hay documentos para exportar con estos filtros");
-    const cols = ["nroFactura", "nombreProveedor", "importeFactura", "fechaFactura", "estadoFlexfield", "descripcionEstado"] as const;
-    const extra = (f: Factura) => [erpPorDoc.get(f.nroFactura)?.estadoErp ?? "", String(hallazgosPorDoc.get(f.nroFactura)?.length ?? 0)];
-    const celda = (v: string) => `"${v.replace(/"/g, '""')}"`;
-    const filas = filtradas.map((f) => [...cols.map((c) => String(f[c] ?? "")), ...extra(f)].map(celda).join(";"));
-    const blob = new Blob(["﻿" + [[...cols, "estadoErp", "hallazgos"].join(";"), ...filas].join("\n")], { type: "text/csv;charset=utf-8;" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `documentos_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-    toast.success(`CSV exportado con ${filtradas.length} documento(s)`);
-  }, [filtradas, erpPorDoc, hallazgosPorDoc]);
+    toast.success(`CSV exportado con ${exportarCsvDocumentos(datosExportacion())} documento(s)`);
+  }, [filtradas.length, datosExportacion]);
 
   const alternarAuto = useCallback(() => {
     setAutoActualizar((v) => {
@@ -445,7 +477,8 @@ export default function PanelRendiciones({ secciones }: { secciones: SeccionIndi
             <span className={cn("h-2 w-2 rounded-full", autoActualizar ? "animate-pulse bg-green-500" : "bg-slate-300")} />
             Auto
           </button>
-          <Button className="gap-2 bg-red-600 text-white hover:bg-red-700" disabled={datos.recargando || cargandoDocs} onClick={() => actualizar()} title="Actualizar (r)">
+          <MenuExportar datos={datosExportacion} />
+          <Button className="con-brillo fondo-marca gap-2 text-white shadow-md shadow-red-200 hover:shadow-lg" disabled={datos.recargando || cargandoDocs} onClick={() => actualizar()} title="Actualizar (r)">
             <RefreshCw className={cn("h-4 w-4", (datos.recargando || cargandoDocs) && "animate-spin")} /> Actualizar
           </Button>
         </>
@@ -465,7 +498,7 @@ export default function PanelRendiciones({ secciones }: { secciones: SeccionIndi
                 title={`${p.nombre} (${i + 1})`}
                 className={cn(
                   "-mb-px flex items-center gap-2 whitespace-nowrap border-b-2 px-4 pb-2.5 pt-1 text-xs font-bold uppercase tracking-widest transition-colors",
-                  pestana === p.id ? "border-red-600 text-red-600" : "border-transparent text-slate-400 hover:border-slate-300 hover:text-slate-600",
+                  pestana === p.id ? "border-marca text-marca" : "border-transparent text-slate-400 hover:border-slate-300 hover:text-slate-600",
                 )}
               >
                 {p.nombre}
@@ -485,17 +518,31 @@ export default function PanelRendiciones({ secciones }: { secciones: SeccionIndi
       {pestana === "documentos" && (
         <div className="space-y-4">
           {facturas.estado === "error" ? (
-            <div className="rounded-xl border bg-white shadow-sm"><ErrorCarga mensaje={facturas.mensaje} onReintentar={() => datos.cargarTodo()} /></div>
+            <div className="tarjeta overflow-hidden"><ErrorCarga mensaje={facturas.mensaje} onReintentar={() => datos.cargarTodo()} /></div>
           ) : (
             <>
+              <ResumenEjecutivo
+                cargando={cargandoDocs}
+                total={resumen.total}
+                monto={resumen.monto}
+                enviado={resumen.enviado}
+                retenido={resumen.montos.RECHAZADO}
+                conteo={resumen.conteo}
+                documentosConHallazgos={hallazgosPorDoc.size}
+                ultimaCorrida={ultimaCorrida}
+                onFiltrar={(e) => filtrar({ estado: e ?? "" })}
+              />
+
               <Indicadores
                 cargando={cargandoDocs}
-                total={listaFacturas.length}
-                monto={listaFacturas.reduce((s, f) => s + f.importeFactura, 0)}
+                total={resumen.total}
+                monto={resumen.monto}
                 aprobados={conteoEstados.APROBADO}
                 pendientes={conteoEstados.PENDIENTE}
                 rechazados={conteoEstados.RECHAZADO}
                 conErp={conErp}
+                montos={resumen.montos}
+                montoErp={resumen.montoErp}
                 activo={tarjetaActiva}
                 onElegir={elegirTarjeta}
               />
@@ -507,33 +554,45 @@ export default function PanelRendiciones({ secciones }: { secciones: SeccionIndi
               </div>
 
               {mostrarGraficos && (
-                <div className="space-y-4 animate-in fade-in duration-300">
+                <div className="space-y-4">
                   <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-                    <GraficoEstados conteo={conteoEstados} cargando={cargandoDocs} activo={estado} onElegir={(e) => filtrar({ estado: estado === e ? "" : e })} />
+                    <GraficoEstados conteo={conteoEstados} montos={resumen.montos} cargando={cargandoDocs} activo={estado} onElegir={(e) => filtrar({ estado: estado === e ? "" : e })} />
+                    <GraficoEvolucion
+                      datos={datosDias}
+                      cargando={cargandoDocs}
+                      medida={medida}
+                      onMedida={setMedida}
+                      rango={rangoIndices}
+                      onRango={(r) => {
+                        const desde = r ? datosDias[r[0]].dia : "";
+                        const hasta = r ? datosDias[r[1]].dia : "";
+                        // el selector avisa tambien al dibujarse: solo se filtra si el rango cambio
+                        if (desde !== (url.desde ?? "") || hasta !== (url.hasta ?? "")) filtrar({ desde, hasta }, false);
+                      }}
+                    />
+                  </div>
+                  <div className="grid gap-4 xl:grid-cols-2">
                     {errores.estado === "error" ? (
-                      <div className="rounded-xl border bg-white shadow-sm"><ErrorCarga mensaje={errores.mensaje} onReintentar={datos.recargar.errores} /></div>
+                      <div className="tarjeta"><ErrorCarga mensaje={errores.mensaje} onReintentar={datos.recargar.errores} /></div>
                     ) : (
                       <GraficoReglas datos={datosReglas} cargando={errores.estado === "cargando"} activo={regla} onElegir={(id) => filtrar({ regla: regla === id ? "" : id })} />
                     )}
+                    <GraficoRendidores
+                      datos={datosRendidores}
+                      cargando={cargandoDocs}
+                      activo={datosRendidores.some((d) => d.nombre === url.q) ? url.q : null}
+                      onElegir={(nombre) => {
+                        const nuevo = url.q === nombre ? "" : nombre;
+                        setTexto(nuevo);
+                        filtrar({ q: nuevo });
+                      }}
+                    />
                   </div>
-                  <GraficoEvolucion
-                    datos={datosDias}
-                    cargando={cargandoDocs}
-                    medida={medida}
-                    onMedida={setMedida}
-                    rango={rangoIndices}
-                    onRango={(r) => {
-                      const desde = r ? datosDias[r[0]].dia : "";
-                      const hasta = r ? datosDias[r[1]].dia : "";
-                      // el selector avisa tambien al dibujarse: solo se filtra si el rango cambio
-                      if (desde !== (url.desde ?? "") || hasta !== (url.hasta ?? "")) filtrar({ desde, hasta }, false);
-                    }}
-                  />
                 </div>
               )}
 
               {/* Tabla con barra de filtros */}
-              <div ref={tablaRef} className="scroll-mt-4 overflow-hidden rounded-xl border bg-white shadow-sm">
+              <div ref={tablaRef} className="tarjeta scroll-mt-4 overflow-hidden">
                 <div className="flex flex-wrap items-center gap-2 border-b p-3">
                   <div className="relative min-w-[220px] flex-1 lg:max-w-xs">
                     <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -582,9 +641,7 @@ export default function PanelRendiciones({ secciones }: { secciones: SeccionIndi
                         <FilterX className="h-4 w-4" /> Limpiar
                       </Button>
                     )}
-                    <Button variant="outline" size="sm" className="gap-1.5" onClick={exportarCSV} disabled={filtradas.length === 0}>
-                      <Download className="h-4 w-4" /> CSV
-                    </Button>
+                    <MenuExportar datos={datosExportacion} className="h-8 text-xs" />
                   </div>
                 </div>
 
@@ -655,17 +712,17 @@ export default function PanelRendiciones({ secciones }: { secciones: SeccionIndi
       )}
 
       {pestana === "errores" && (
-        <div className="rounded-xl border bg-white shadow-sm">
+        <div className="tarjeta overflow-hidden">
           <TablaErrores carga={errores} onReintentar={datos.recargar.errores} onVer={(n) => abrir(n)} />
         </div>
       )}
       {pestana === "respuestas" && (
-        <div className="rounded-xl border bg-white shadow-sm">
+        <div className="tarjeta overflow-hidden">
           <TablaRespuestas carga={respuestas} onReintentar={datos.recargar.respuestas} onVer={(n) => abrir(n)} />
         </div>
       )}
       {pestana === "control" && (
-        <div className="rounded-xl border bg-white shadow-sm">
+        <div className="tarjeta overflow-hidden">
           <LineaTiempoETL carga={control} onReintentar={datos.recargar.control} />
         </div>
       )}
