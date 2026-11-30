@@ -1,11 +1,13 @@
 // GET /api/portal/datos — todo lo del rendidor con sesion, en una respuesta:
 // sus datos de trabajador, sus documentos (con lineas), hallazgos del ETL,
-// respuestas del ERP y las rendiciones que envio desde el portal.
+// respuestas del ERP, las rendiciones que envio desde el portal y su fondo
+// por rendir (saldo y movimientos).
 // Todo filtrado por el RUT de SU cuenta (nunca por un parametro de la peticion).
 import { NextApiRequest, NextApiResponse } from "next";
 import { prisma } from "@/lib/prisma";
 import { metodo } from "@/lib/auth";
 import { exigirRendidor } from "@/lib/portal";
+import { saldoDe } from "@/lib/fondos";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!metodo(req, res, ["GET"])) return;
@@ -18,7 +20,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     include: { lineas: { orderBy: { nroLinea: "asc" } } },
   });
   const nros = documentos.map((d) => d.nroFactura);
-  const [errores, respuestas, solicitudes] = await Promise.all([
+  const [errores, respuestas, solicitudes, saldo, movimientos, area] = await Promise.all([
     prisma.errorETL.findMany({ where: { nroFactura: { in: nros } }, orderBy: { fecha: "desc" } }),
     prisma.respuestaERP.findMany({ where: { nroFactura: { in: nros } }, orderBy: { fechaRespuesta: "desc" } }),
     prisma.rendicionPortal.findMany({
@@ -26,6 +28,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       orderBy: { creadaEn: "desc" },
       include: { lineas: { orderBy: { nroLinea: "asc" } } },
     }),
+    saldoDe(ctx.rut),
+    prisma.movimientoFondo.findMany({ where: { rut: ctx.rut }, orderBy: { creadoEn: "asc" } }),
+    prisma.area.findUnique({ where: { nombre: ctx.trabajador.area } }),
   ]);
 
   res.setHeader("Cache-Control", "no-store");
@@ -41,5 +46,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     errores: errores.map(({ nroFactura, motivo, fecha }) => ({ nroFactura, motivo, fecha })),
     respuestas: respuestas.map(({ nroFactura, estadoErp, fechaRespuesta }) => ({ nroFactura, estadoErp, fechaRespuesta })),
     solicitudes,
+    fondo: {
+      ...saldo,
+      area: ctx.trabajador.area,
+      presupuestoArea: area?.presupuesto ?? null,
+      movimientos: movimientos.map(({ tipo, monto, glosa, creadoEn }) => ({ tipo, monto, glosa, fecha: creadoEn })),
+    },
   });
 }

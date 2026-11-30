@@ -57,6 +57,37 @@ model Trabajador {
   area        String
   centroCosto String
   usuario     User?
+  movimientos MovimientoFondo[]
+}
+
+// Fondo por rendir: cada area tiene un presupuesto y lo reparte entre sus
+// trabajadores con movimientos (asignaciones, devoluciones y ajustes). Lo
+// aprobado por el ETL descuenta del saldo; lo rechazado no. El saldo no se
+// guarda: se calcula en src/lib/fondos.ts a partir de estos datos.
+enum TipoMovimiento {
+  ASIGNACION // el area entrega fondos al trabajador (+)
+  DEVOLUCION // el trabajador devuelve saldo que no uso (-)
+  AJUSTE // correccion manual de Contabilidad (+ o -)
+}
+
+model Area {
+  nombre        String   @id // mismo texto que Trabajador.area
+  centroCosto   String   @unique
+  presupuesto   Float // monto total que el area reparte en el periodo
+  actualizadoEn DateTime @updatedAt
+}
+
+model MovimientoFondo {
+  id         String         @id @default(cuid())
+  rut        String
+  trabajador Trabajador     @relation(fields: [rut], references: [rut])
+  tipo       TipoMovimiento
+  monto      Float // con signo: positivo entra al fondo, negativo sale
+  glosa      String
+  creadoPor  String // nombre de quien lo registro
+  creadoEn   DateTime       @default(now())
+
+  @@index([rut])
 }
 
 // Combinaciones contables vigentes, publicadas por el ETL desde su catalogo

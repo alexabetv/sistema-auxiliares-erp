@@ -3,7 +3,9 @@
 // 2. Carga el maestro de trabajadores ficticios (Empresa Demo S.A.). Sus RUT
 //    son los mismos de etl/data/demo/*.csv, para que la cuenta de cada
 //    rendidor vea las rendiciones que el ETL publica con su RUT.
-// 3. Opcional: crea una cuenta de rendidor de demo si se define
+// 3. Presupuesto de cada area y fondo inicial de cada trabajador. Solo se
+//    crean si no existen: no pisan lo que el administrador cambie despues.
+// 4. Opcional: crea una cuenta de rendidor de demo si se define
 //    SEED_RENDIDOR_PASSWORD (docker-compose lo hace en local).
 //
 // El seed NO genera facturas ni borra datos: eso lo publica el ETL.
@@ -27,6 +29,30 @@ const AREAS: Record<string, string> = {
   "5201": "Producción",
   "9401": "Administración",
 };
+
+// Presupuesto del periodo por area (ficticio)
+const PRESUPUESTOS: Record<string, number> = {
+  Operaciones: 3_500_000,
+  Comercial: 1_500_000,
+  "Producción": 2_500_000,
+  "Administración": 3_000_000,
+};
+
+// Fondos entregados a cada trabajador: [RUT, monto, glosa, fecha]
+const ASIGNACIONES: [string, number, string, string][] = [
+  ["9998500-3", 900_000, "Fondo por rendir de octubre", "2026-10-01"],
+  ["13360060-4", 700_000, "Fondo por rendir de octubre", "2026-10-01"],
+  ["16430815-4", 500_000, "Fondo por rendir de octubre", "2026-10-01"],
+  ["16586960-5", 500_000, "Fondo por rendir de octubre", "2026-10-01"],
+  ["18858183-8", 1_200_000, "Fondo por rendir de octubre", "2026-10-01"],
+  ["18858183-8", 300_000, "Refuerzo por cierre de mes", "2026-10-20"],
+  ["9721960-5", 900_000, "Fondo por rendir de octubre", "2026-10-01"],
+  ["11746093-2", 400_000, "Fondo por rendir de octubre", "2026-10-01"],
+  ["18426773-K", 500_000, "Fondo por rendir de octubre", "2026-10-01"],
+  ["17337510-7", 600_000, "Fondo por rendir de octubre", "2026-10-01"],
+  ["15056747-5", 800_000, "Fondo por rendir de octubre", "2026-10-01"],
+  ["21142824-4", 600_000, "Fondo por rendir de octubre", "2026-10-01"],
+];
 
 // [RUT, nombre, cargo, centro de costo]. Todos ficticios.
 const TRABAJADORES: [string, string, string, string][] = [
@@ -69,7 +95,25 @@ async function main() {
   }
   console.log(`Maestro de trabajadores: ${TRABAJADORES.length} trabajadores ficticios (dominio @${DOMINIO}).`);
 
-  // 3. Rendidor de demo (opcional)
+  // 3. Presupuestos por area y fondos iniciales (solo si no existen)
+  for (const [centroCosto, nombre] of Object.entries(AREAS)) {
+    await prisma.area.upsert({
+      where: { nombre },
+      update: {},
+      create: { nombre, centroCosto, presupuesto: PRESUPUESTOS[nombre] ?? 0 },
+    });
+  }
+  if ((await prisma.movimientoFondo.count()) === 0) {
+    await prisma.movimientoFondo.createMany({
+      data: ASIGNACIONES.map(([rut, monto, glosa, fecha]) => ({
+        rut, monto, glosa, tipo: "ASIGNACION" as const, creadoPor: "Carga inicial",
+        creadoEn: new Date(`${fecha}T12:00:00Z`),
+      })),
+    });
+    console.log(`Fondos: ${ASIGNACIONES.length} asignaciones iniciales cargadas.`);
+  }
+
+  // 4. Rendidor de demo (opcional)
   const claveRendidor = process.env.SEED_RENDIDOR_PASSWORD;
   if (claveRendidor) {
     // Por defecto Fernanda Lagos: tiene documentos aprobados, con observaciones y rechazados
