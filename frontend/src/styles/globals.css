@@ -134,6 +134,10 @@
   }
   html {
     -webkit-text-size-adjust: 100%;
+    /* Reserva el espacio de la barra de desplazamiento: sin esto, al cargar
+       los datos aparecia la barra, el ancho cambiaba y los graficos se
+       redibujaban a mitad de camino. */
+    scrollbar-gutter: stable;
   }
   body {
     @apply bg-background font-sans text-foreground antialiased;

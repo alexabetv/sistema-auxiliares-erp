@@ -61,5 +61,5 @@ export const ETIQUETA_ESTADO: Record<EstadoFactura, string> = {
 export const COLOR_ESTADO: Record<EstadoFactura, string> = {
   APROBADO: "#16a34a",
   PENDIENTE: "#d97706",
-  RECHAZADO: "#dc2626",
+  RECHAZADO: "#d7001f",
 };
