@@ -16,30 +16,14 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorCarga, SinDatos } from "@/components/panel/Estados";
 import DetalleRendicion, { InsigniaPortal } from "@/components/portal/DetalleRendicion";
+import MiFondo from "@/components/portal/MiFondo";
+import { useConteo } from "@/hooks/useConteo";
 import { COLOR, construirRendiciones, DatosPortal, ETIQUETA, EstadoPortal, Rendicion, rendiciones as cantidadRend } from "@/components/portal/modelo";
 import { enmascararRut } from "@/lib/rut";
 import { fecha, pesos } from "@/lib/formato";
 import { cn } from "@/lib/utils";
 
 type Filtro = "TODAS" | EstadoPortal;
-
-// Numero que sube hasta su valor (sin animar si el usuario prefiere menos movimiento)
-function useConteo(valor: number, ms = 900) {
-  const [v, setV] = useState(0);
-  useEffect(() => {
-    if (typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) { setV(valor); return; }
-    let f = 0;
-    const t0 = performance.now();
-    const paso = (t: number) => {
-      const p = Math.min((t - t0) / ms, 1);
-      setV(Math.round(valor * (1 - (1 - p) ** 3)));
-      if (p < 1) f = requestAnimationFrame(paso);
-    };
-    f = requestAnimationFrame(paso);
-    return () => cancelAnimationFrame(f);
-  }, [valor, ms]);
-  return v;
-}
 
 export default function Portal() {
   const router = useRouter();
@@ -134,18 +118,18 @@ export default function Portal() {
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => cargar(true)} disabled={recargando || !datos}>
             <RefreshCw className={cn("h-4 w-4", recargando && "animate-spin")} /> Actualizar
           </Button>
-          <Button asChild className="gap-2 bg-red-600 text-white shadow-md shadow-red-200 hover:bg-red-700">
+          <Button asChild className="con-brillo fondo-marca gap-2 text-white shadow-md shadow-red-200 hover:shadow-lg">
             <Link href="/portal/nueva"><FilePlus2 className="h-4 w-4" /> Nueva rendición</Link>
           </Button>
         </>
       }
     >
       {error && !datos ? (
-        <div className="rounded-2xl border bg-white shadow-sm"><ErrorCarga mensaje={error} onReintentar={() => cargar()} /></div>
+        <div className="tarjeta"><ErrorCarga mensaje={error} onReintentar={() => cargar()} /></div>
       ) : (
         <div className="space-y-5">
           {/* Ficha del trabajador */}
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-2xl border bg-white px-5 py-3 text-sm shadow-sm">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 tarjeta px-5 py-3 text-sm">
             {t ? (
               <>
                 <span className="flex items-center gap-2 text-slate-600"><IdCard className="h-4 w-4 text-slate-400" /> RUT <span className="font-mono font-medium text-slate-800">{enmascararRut(t.rut)}</span></span>
@@ -154,6 +138,11 @@ export default function Portal() {
               </>
             ) : <Skeleton className="h-5 w-2/3" />}
           </div>
+
+          {/* Fondo por rendir */}
+          {datos?.fondo ? (
+            <MiFondo fondo={datos.fondo} rendiciones={rendiciones} onAbrir={setAbierta} />
+          ) : !datos ? <Skeleton className="h-56 w-full rounded-2xl" /> : null}
 
           {/* Alertas de accion */}
           {datos && rechazadas.length > 0 && (
@@ -179,7 +168,7 @@ export default function Portal() {
 
           {/* Montos */}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <Monto etiqueta="Total rendido" monto={total} cantidad={vigentes.length} Icon={Wallet} color="#0f172a" activo={filtro === "TODAS"} onClick={() => setFiltro("TODAS")} cargando={!datos} grande />
+            <Monto etiqueta="Total rendido" monto={total} cantidad={vigentes.length} Icon={Wallet} color="#16161a" activo={filtro === "TODAS"} onClick={() => setFiltro("TODAS")} cargando={!datos} grande />
             <Monto etiqueta="Aprobado" monto={suma("APROBADO")} cantidad={cuenta("APROBADO")} Icon={BadgeCheck} color={COLOR.APROBADO} activo={filtro === "APROBADO"} onClick={() => elegir("APROBADO")} cargando={!datos} />
             <Monto etiqueta="Rechazado" monto={suma("RECHAZADO")} cantidad={cuenta("RECHAZADO")} Icon={XCircle} color={COLOR.RECHAZADO} activo={filtro === "RECHAZADO"} onClick={() => elegir("RECHAZADO")} cargando={!datos} />
             <Monto etiqueta="Con observaciones" monto={suma("PENDIENTE")} cantidad={cuenta("PENDIENTE")} Icon={AlertTriangle} color={COLOR.PENDIENTE} activo={filtro === "PENDIENTE"} onClick={() => elegir("PENDIENTE")} cargando={!datos} />
@@ -188,7 +177,7 @@ export default function Portal() {
 
           {/* Barra de proporcion por monto */}
           {datos && total > 0 && (
-            <div className="rounded-2xl border bg-white p-4 shadow-sm">
+            <div className="tarjeta p-4">
               <div className="mb-2 flex items-center justify-between text-xs text-slate-500">
                 <span>Distribución de lo rendido</span>
                 <span className="font-semibold text-green-700">{Math.round((suma("APROBADO") / total) * 100)}% aprobado</span>
@@ -205,7 +194,7 @@ export default function Portal() {
           {/* Graficos */}
           {datos && vigentes.length > 0 && (
             <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-              <div className="rounded-2xl border bg-white p-4 shadow-sm">
+              <div className="tarjeta p-4">
                 <h2 className="text-sm font-semibold text-slate-800">Montos rendidos por mes</h2>
                 <p className="mb-2 text-[11px] text-slate-400">Según la fecha del documento.</p>
                 <div className="h-[210px]">
@@ -223,7 +212,7 @@ export default function Portal() {
                   </ResponsiveContainer>
                 </div>
               </div>
-              <div className="rounded-2xl border bg-white p-4 shadow-sm">
+              <div className="tarjeta p-4">
                 <h2 className="text-sm font-semibold text-slate-800">¿Dónde está mi dinero?</h2>
                 <p className="mb-2 text-[11px] text-slate-400">Haz clic en un segmento para ver esas rendiciones.</p>
                 <div className="flex h-[210px] items-center">
@@ -242,7 +231,7 @@ export default function Portal() {
                       <span className="text-sm font-bold tabular-nums text-slate-800">{pesos(total)}</span>
                     </div>
                   </div>
-                  <ul className="w-40 space-y-1.5 text-xs">
+                  <ul className="w-32 space-y-1.5 text-xs sm:w-40">
                     {dona.map((d) => (
                       <li key={d.estado} className="flex items-center gap-2">
                         <span className="h-2.5 w-2.5 rounded-full" style={{ background: COLOR[d.estado] }} />
@@ -256,7 +245,7 @@ export default function Portal() {
           )}
 
           {/* Lista */}
-          <section id="mis-rendiciones" className="scroll-mt-20 overflow-hidden rounded-2xl border bg-white shadow-sm">
+          <section id="mis-rendiciones" className="tarjeta scroll-mt-20 overflow-hidden">
             <div className="flex flex-wrap items-center gap-2 border-b p-3">
               <div className="flex flex-wrap gap-1" role="tablist" aria-label="Filtrar por estado">
                 {(["TODAS", "EN_REVISION", "APROBADO", "PENDIENTE", "RECHAZADO", "ANULADA"] as Filtro[]).map((f) => {
@@ -265,7 +254,7 @@ export default function Portal() {
                   return (
                     <button key={f} role="tab" aria-selected={filtro === f} onClick={() => setFiltro(f)}
                       className={cn("flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
-                        filtro === f ? "border-slate-800 bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-50")}>
+                        filtro === f ? "border-marca bg-marca text-white shadow-sm shadow-red-200" : "text-neutral-600 hover:border-red-200 hover:bg-red-50/50")}>
                       {f !== "TODAS" && <span className="h-1.5 w-1.5 rounded-full" style={{ background: COLOR[f as EstadoPortal] }} />}
                       {f === "TODAS" ? "Todas" : ETIQUETA[f as EstadoPortal]}
                       <span className={cn("tabular-nums", filtro === f ? "text-white/70" : "text-slate-400")}>{n}</span>
@@ -273,10 +262,10 @@ export default function Portal() {
                   );
                 })}
               </div>
-              <div className="ml-auto flex items-center gap-2">
-                <div className="relative">
+              <div className="flex w-full items-center gap-2 sm:ml-auto sm:w-auto">
+                <div className="relative flex-1 sm:flex-none">
                   <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <Input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="N.º o descripción…" className="h-8 w-52 pl-8 text-sm" aria-label="Buscar rendición" />
+                  <Input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="N.º o descripción…" className="h-8 w-full pl-8 text-sm sm:w-52" aria-label="Buscar rendición" />
                 </div>
                 <Button variant="ghost" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setOrden((o) => (o === "fecha" ? "monto" : "fecha"))}>
                   <ArrowDownWideNarrow className="h-4 w-4" /> {orden === "fecha" ? "Más recientes" : "Mayor monto"}
@@ -313,7 +302,7 @@ function Monto({ etiqueta, monto, cantidad, Icon, color, activo, onClick, cargan
   const v = useConteo(monto);
   return (
     <button onClick={onClick} disabled={cargando} aria-pressed={activo}
-      className={cn("group relative overflow-hidden rounded-2xl border bg-white p-4 text-left shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md disabled:pointer-events-none",
+      className={cn("tarjeta group relative overflow-hidden p-4 text-left transition-all hover:-translate-y-1 hover:shadow-lg disabled:pointer-events-none",
         grande && "col-span-2 lg:col-span-1", activo && "ring-2")}
       style={activo ? ({ "--tw-ring-color": color } as React.CSSProperties) : undefined}>
       <span className="absolute inset-x-0 top-0 h-1" style={{ background: color }} />
@@ -335,7 +324,7 @@ function Fila({ r, onAbrir }: { r: Rendicion; onAbrir: () => void }) {
   const colorMonto = r.estado === "APROBADO" ? "text-green-700" : r.estado === "RECHAZADO" ? "text-red-600" : r.estado === "ANULADA" ? "text-slate-400 line-through" : "text-slate-900";
   return (
     <li>
-      <button onClick={onAbrir} className="group flex w-full items-center gap-4 px-4 py-3.5 text-left transition-colors hover:bg-slate-50">
+      <button onClick={onAbrir} className="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-red-50/40 sm:gap-4">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl" style={{ background: `${COLOR[r.estado]}14`, color: COLOR[r.estado] }}>
           {r.estado === "APROBADO" ? <BadgeCheck className="h-5 w-5" /> : r.estado === "RECHAZADO" ? <XCircle className="h-5 w-5" /> : r.estado === "PENDIENTE" ? <AlertTriangle className="h-5 w-5" /> : <Clock className="h-5 w-5" />}
         </span>

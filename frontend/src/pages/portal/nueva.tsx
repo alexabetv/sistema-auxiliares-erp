@@ -10,7 +10,7 @@ import { useSession } from "next-auth/react";
 import { toast } from "sonner";
 import {
   ArrowLeft, ArrowRight, BookOpen, Bus, Car, Check, CheckCircle2, Copy, FileCheck2, Info, Loader2, Package, Plus,
-  Receipt, Send, ShieldCheck, Trash2, TriangleAlert, Utensils, XCircle,
+  PiggyBank, Receipt, Send, ShieldCheck, Trash2, TriangleAlert, Utensils, XCircle,
 } from "lucide-react";
 import PortalLayout from "@/layouts/PortalLayout";
 import { Button } from "@/components/ui/button";
@@ -44,6 +44,7 @@ export default function NuevaRendicion() {
 
   const [trabajador, setTrabajador] = useState<Trabajador | null>(null);
   const [catalogo, setCatalogo] = useState<Combinacion[] | null>(null);
+  const [saldo, setSaldo] = useState<{ disponible: number; asignado: number; area: string } | null>(null);
   const [paso, setPaso] = useState(0);
   const [r, setR] = useState<RendicionEntrada>({ fechaDocumento: hoy(), descripcion: "", anticipo: "", lineas: [] });
   const [declaracion, setDeclaracion] = useState(false);
@@ -58,6 +59,7 @@ export default function NuevaRendicion() {
     Promise.all([fetch("/api/portal/datos").then((x) => x.json()), fetch("/api/portal/catalogo").then((x) => x.json())])
       .then(([d, c]) => {
         setTrabajador(d.trabajador ?? null);
+        if (d.fondo) setSaldo({ disponible: d.fondo.disponible, asignado: d.fondo.asignado, area: d.fondo.area });
         setCatalogo(c.combinaciones ?? []);
       })
       .catch(() => toast.error("No se pudieron cargar tus datos. Recarga la página."));
@@ -261,7 +263,7 @@ export default function NuevaRendicion() {
                 <p>Después de enviarla verás la rendición <strong>«En revisión»</strong>. En la próxima corrida del proceso automático se valida con todas las reglas y pasa a aprobada, con observaciones o rechazada. Hasta entonces puedes anularla.</p>
               </div>
               {errorEnvio && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{errorEnvio}</p>}
-              <Button className="h-12 w-full gap-2 bg-red-600 text-base font-semibold text-white shadow-md shadow-red-200 hover:bg-red-700"
+              <Button className="con-brillo fondo-marca h-12 w-full gap-2 text-base font-semibold text-white shadow-md shadow-red-200 hover:shadow-lg"
                 disabled={!declaracion || enviando || errores.length > 0} onClick={enviar}>
                 {enviando ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />} Enviar rendición por {pesos(total)}
               </Button>
@@ -276,7 +278,7 @@ export default function NuevaRendicion() {
               <Button variant="ghost" asChild><Link href="/portal">Cancelar</Link></Button>
             )}
             {paso < 3 && (
-              <Button className="gap-1.5 bg-slate-900 text-white hover:bg-slate-800" onClick={avanzar}>
+              <Button className="fondo-marca gap-1.5 text-white shadow-md shadow-red-200 hover:shadow-lg" onClick={avanzar}>
                 {paso === 2 ? "Continuar al envío" : "Siguiente"} <ArrowRight className="h-4 w-4" />
               </Button>
             )}
@@ -285,7 +287,7 @@ export default function NuevaRendicion() {
 
         {/* Resumen lateral */}
         <aside className="lg:sticky lg:top-24 lg:self-start">
-          <div className="space-y-4 rounded-2xl border bg-white p-4 shadow-sm">
+          <div className="space-y-4 tarjeta p-4">
             <div>
               <p className="text-xs text-slate-500">Total de la rendición</p>
               <p className="text-2xl font-bold tabular-nums text-slate-900">{pesos(total)}</p>
@@ -308,6 +310,7 @@ export default function NuevaRendicion() {
               {errores.length ? <XCircle className="h-4 w-4" /> : avisos.length ? <TriangleAlert className="h-4 w-4" /> : <CheckCircle2 className="h-4 w-4" />}
               {errores.length ? `${errores.length} dato${errores.length > 1 ? "s" : ""} por corregir` : avisos.length ? `${avisos.length} aviso${avisos.length > 1 ? "s" : ""}` : "Todo en orden"}
             </div>
+            {saldo && <SaldoDespues saldo={saldo} total={total} />}
             <Link href={URL_POLITICA_PORTAL} target="_blank" className="flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-red-700">
               <BookOpen className="h-3.5 w-3.5" /> Ver la política de rendición
             </Link>
@@ -318,9 +321,36 @@ export default function NuevaRendicion() {
   );
 }
 
+/** Saldo del fondo antes y despues de esta rendicion (aviso si no alcanza). */
+function SaldoDespues({ saldo, total }: { saldo: { disponible: number; asignado: number; area: string }; total: number }) {
+  const despues = saldo.disponible - total;
+  const base = Math.max(saldo.asignado, 1);
+  const pctAntes = Math.max(0, Math.min((saldo.disponible / base) * 100, 100));
+  const pctDespues = Math.max(0, Math.min((despues / base) * 100, 100));
+  const noAlcanza = total > 0 && despues < 0;
+  return (
+    <div className={cn("space-y-2 rounded-xl border p-3 transition-colors", noAlcanza ? "border-amber-300 bg-amber-50" : "border-red-100 bg-red-50/40")}>
+      <p className="flex items-center gap-1.5 text-xs font-semibold text-neutral-600"><PiggyBank className="h-4 w-4 text-marca" /> Tu fondo ({saldo.area})</p>
+      <div className="relative h-2.5 overflow-hidden rounded-full bg-white ring-1 ring-black/5">
+        <span className="absolute inset-y-0 left-0 rounded-full bg-red-200 transition-all duration-500" style={{ width: `${pctAntes}%` }} />
+        <span className="absolute inset-y-0 left-0 rounded-full bg-marca transition-all duration-500" style={{ width: `${pctDespues}%` }} />
+      </div>
+      <div className="flex justify-between text-xs">
+        <span className="text-neutral-500">Disponible <strong className="tabular-nums text-neutral-800">{pesos(saldo.disponible)}</strong></span>
+        <span className="text-neutral-500">Queda <strong className={cn("tabular-nums", noAlcanza ? "text-amber-700" : "text-marca")}>{pesos(despues)}</strong></span>
+      </div>
+      {noAlcanza && (
+        <p className="flex items-start gap-1.5 text-[11px] font-medium text-amber-800">
+          <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" /> Supera tu saldo por {pesos(-despues)}. Puedes enviarla igual: Contabilidad revisará la diferencia con tu área.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Pasos({ actual, onIr }: { actual: number; onIr: (n: number) => void }) {
   return (
-    <ol className="flex items-center gap-2 rounded-2xl border bg-white p-3 shadow-sm" aria-label="Pasos">
+    <ol className="flex items-center gap-2 tarjeta p-3" aria-label="Pasos">
       {PASOS.map((p, i) => (
         <li key={p} className="flex flex-1 items-center gap-2">
           <button onClick={() => onIr(i)} disabled={i >= actual} aria-current={i === actual ? "step" : undefined}
@@ -341,7 +371,7 @@ function Pasos({ actual, onIr }: { actual: number; onIr: (n: number) => void }) 
 
 function Tarjeta({ titulo, icono: Icono, children }: { titulo: string; icono: typeof Receipt; children: React.ReactNode }) {
   return (
-    <section className="space-y-4 rounded-2xl border bg-white p-5 shadow-sm animate-in fade-in slide-in-from-bottom-1">
+    <section className="space-y-4 tarjeta p-5 animate-in fade-in slide-in-from-bottom-1">
       <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900"><Icono className="h-5 w-5 text-red-600" /> {titulo}</h2>
       {children}
     </section>
@@ -409,10 +439,10 @@ function Gasto({ n, l, catalogo, problemas, ver, tocar, onCambiar, onDuplicar, o
   const conError = problemas.some((p) => p.nivel === "error") && problemas.some((p) => ver(p.campo.split(".").pop()!));
 
   return (
-    <section className={cn("space-y-4 rounded-2xl border bg-white p-5 shadow-sm animate-in fade-in slide-in-from-bottom-1", conError && "border-red-200")}>
+    <section className={cn("space-y-4 tarjeta p-5 animate-in fade-in slide-in-from-bottom-1", conError && "border-red-200")}>
       <div className="flex items-center justify-between">
         <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-900 text-xs text-white">{n + 1}</span>
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-marca text-xs text-white">{n + 1}</span>
           Gasto {n + 1}{tipo && <span className="font-normal text-slate-500">· {tipo.nombre}</span>}
         </h3>
         <div className="flex gap-1">
@@ -473,7 +503,7 @@ function Gasto({ n, l, catalogo, problemas, ver, tocar, onCambiar, onDuplicar, o
               <button key={c.ceco} type="button" disabled={!c.ok} onClick={() => { onCambiar({ centroCosto: c.ceco }); tocar("centroCosto"); }}
                 title={c.ok ? undefined : `Este tipo de gasto está ${c.motivo} en el CeCo ${c.ceco}`}
                 className={cn("rounded-lg border px-3 py-1.5 font-mono text-sm transition-colors",
-                  l.centroCosto === c.ceco ? (c.ok ? "border-slate-900 bg-slate-900 text-white" : "border-red-300 bg-red-50 text-red-700") : c.ok ? "hover:bg-slate-50" : "cursor-not-allowed text-slate-300 line-through")}>
+                  l.centroCosto === c.ceco ? (c.ok ? "border-marca bg-marca text-white" : "border-red-300 bg-red-50 text-red-700") : c.ok ? "hover:bg-slate-50" : "cursor-not-allowed text-slate-300 line-through")}>
                 {c.ceco}
               </button>
             ))}

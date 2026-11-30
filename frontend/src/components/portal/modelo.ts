@@ -3,6 +3,7 @@
 import type { EstadoFactura } from "@/components/panel/tipos";
 import { Hallazgo, interpretarMotivo } from "@/lib/reglas";
 import { nroPortal } from "@/lib/rendicion";
+import type { SaldoFondo, TipoMovimiento } from "@/lib/fondosTipos";
 
 export interface Trabajador { nombre: string; rut: string; correo: string; cargo: string; area: string; centroCosto: string }
 export interface DocumentoApi {
@@ -19,12 +20,18 @@ export interface SolicitudApi {
   total: number; estado: "ENVIADA" | "PROCESADA" | "ANULADA"; creadaEn: string; procesadaEn: string | null;
   lineas: LineaSolicitud[];
 }
+export interface FondoPortal extends SaldoFondo {
+  area: string;
+  presupuestoArea: number | null;
+  movimientos: { tipo: TipoMovimiento; monto: number; glosa: string; fecha: string }[];
+}
 export interface DatosPortal {
   trabajador: Trabajador;
   documentos: DocumentoApi[];
   errores: { nroFactura: string; motivo: string; fecha: string }[];
   respuestas: { nroFactura: string; estadoErp: string; fechaRespuesta: string }[];
   solicitudes: SolicitudApi[];
+  fondo: FondoPortal;
 }
 
 // Estado tal como lo ve el trabajador
