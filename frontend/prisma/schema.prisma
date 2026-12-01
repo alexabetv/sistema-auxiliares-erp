@@ -58,6 +58,28 @@ model Trabajador {
   centroCosto String
   usuario     User?
   movimientos MovimientoFondo[]
+  banco       DatosBancarios?
+}
+
+// Cuenta donde Tesoreria devuelve al trabajador lo que gasto de su bolsillo.
+// La ingresa el propio trabajador en el portal; solo el admin la ve completa.
+enum TipoCuentaBancaria {
+  CORRIENTE
+  VISTA
+  AHORRO
+  CUENTA_RUT
+}
+
+model DatosBancarios {
+  rut           String             @id
+  trabajador    Trabajador         @relation(fields: [rut], references: [rut])
+  banco         String
+  tipoCuenta    TipoCuentaBancaria
+  numeroCuenta  String
+  titular       String
+  rutTitular    String
+  correoAviso   String
+  actualizadoEn DateTime           @updatedAt
 }
 
 // Fondo por rendir: cada area tiene un presupuesto y lo reparte entre sus
@@ -68,13 +90,16 @@ enum TipoMovimiento {
   ASIGNACION // el area entrega fondos al trabajador (+)
   DEVOLUCION // el trabajador devuelve saldo que no uso (-)
   AJUSTE // correccion manual de Contabilidad (+ o -)
+  EMERGENCIA // fondo extra para un imprevisto, sale de la reserva de emergencia del area (+)
+  REEMBOLSO // Tesoreria devuelve al trabajador lo que puso de su bolsillo (+)
 }
 
 model Area {
-  nombre        String   @id // mismo texto que Trabajador.area
-  centroCosto   String   @unique
-  presupuesto   Float // monto total que el area reparte en el periodo
-  actualizadoEn DateTime @updatedAt
+  nombre          String   @id // mismo texto que Trabajador.area
+  centroCosto     String   @unique
+  presupuesto     Float // monto total que el area reparte en el periodo
+  fondoEmergencia Float    @default(0) // reserva aparte para imprevistos
+  actualizadoEn   DateTime @updatedAt
 }
 
 model MovimientoFondo {

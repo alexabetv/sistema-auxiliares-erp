@@ -17,6 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorCarga, SinDatos } from "@/components/panel/Estados";
 import DetalleRendicion, { InsigniaPortal } from "@/components/portal/DetalleRendicion";
 import MiFondo from "@/components/portal/MiFondo";
+import MiArea from "@/components/portal/MiArea";
 import { useConteo } from "@/hooks/useConteo";
 import { COLOR, construirRendiciones, DatosPortal, ETIQUETA, EstadoPortal, Rendicion, rendiciones as cantidadRend } from "@/components/portal/modelo";
 import { enmascararRut } from "@/lib/rut";
@@ -112,7 +113,7 @@ export default function Portal() {
   return (
     <PortalLayout
       title={t ? `Hola, ${t.nombre.split(" ")[0]}` : "Mis rendiciones"}
-      subtitle="Aquí ves cuánto has rendido, en qué estado está cada rendición y qué debes corregir."
+      subtitle="Aquí ves cuánto has rendido, en qué estado está cada rendición y tu fondo."
       actions={
         <>
           <Button variant="outline" size="sm" className="gap-1.5" onClick={() => cargar(true)} disabled={recargando || !datos}>
@@ -134,15 +135,18 @@ export default function Portal() {
               <>
                 <span className="flex items-center gap-2 text-slate-600"><IdCard className="h-4 w-4 text-slate-400" /> RUT <span className="font-mono font-medium text-slate-800">{enmascararRut(t.rut)}</span></span>
                 <span className="flex items-center gap-2 text-slate-600"><BadgeCheck className="h-4 w-4 text-slate-400" /> {t.cargo}</span>
-                <span className="flex items-center gap-2 text-slate-600"><Building2 className="h-4 w-4 text-slate-400" /> {t.area} · CeCo <span className="font-mono">{t.centroCosto}</span></span>
+                <span className="flex items-center gap-2 text-slate-600"><Building2 className="h-4 w-4 text-slate-400" /> {t.area}</span>
               </>
             ) : <Skeleton className="h-5 w-2/3" />}
           </div>
 
           {/* Fondo por rendir */}
           {datos?.fondo ? (
-            <MiFondo fondo={datos.fondo} rendiciones={rendiciones} onAbrir={setAbierta} />
+            <MiFondo fondo={datos.fondo} banco={datos.banco} rendiciones={rendiciones} onAbrir={setAbierta} />
           ) : !datos ? <Skeleton className="h-56 w-full rounded-2xl" /> : null}
+
+          {/* Montos del area (solo totales) */}
+          {datos?.area && <MiArea area={datos.area} fondo={datos.fondo} />}
 
           {/* Alertas de accion */}
           {datos && rechazadas.length > 0 && (
@@ -150,7 +154,7 @@ export default function Portal() {
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600"><XCircle className="h-5 w-5" /></span>
               <span className="flex-1">
                 <span className="block font-semibold text-red-800">Tienes {cantidadRend(rechazadas.length)} rechazada{rechazadas.length > 1 ? "s" : ""} por {pesos(rechazadas.reduce((s, r) => s + r.monto, 0))}</span>
-                <span className="block text-sm text-red-700/80">No llegaron a Contabilidad. Revisa qué corregir en cada una.</span>
+                <span className="block text-sm text-red-700/80">No descuentan de tu fondo. Abre cada una para ver por qué se rechazó y qué corregir.</span>
               </span>
               <ArrowRight className="h-5 w-5 text-red-400 transition-transform group-hover:translate-x-1" />
             </button>
@@ -160,7 +164,7 @@ export default function Portal() {
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-600"><AlertTriangle className="h-5 w-5" /></span>
               <span className="flex-1">
                 <span className="block font-semibold text-amber-900">{cantidadRend(conObs.length)} con observaciones</span>
-                <span className="block text-sm text-amber-800/80">Se enviaron a Contabilidad, pero conviene revisarlas.</span>
+                <span className="block text-sm text-amber-800/80">Fueron aceptadas, pero tienen detalles que conviene corregir.</span>
               </span>
               <ArrowRight className="h-5 w-5 text-amber-400 transition-transform group-hover:translate-x-1" />
             </button>
@@ -319,8 +323,6 @@ function Monto({ etiqueta, monto, cantidad, Icon, color, activo, onClick, cargan
 }
 
 function Fila({ r, onAbrir }: { r: Rendicion; onAbrir: () => void }) {
-  const errores = r.hallazgos.filter((h) => h.nivel === "ERROR").length;
-  const avisos = r.hallazgos.length - errores;
   const colorMonto = r.estado === "APROBADO" ? "text-green-700" : r.estado === "RECHAZADO" ? "text-red-600" : r.estado === "ANULADA" ? "text-slate-400 line-through" : "text-slate-900";
   return (
     <li>
@@ -335,9 +337,10 @@ function Fila({ r, onAbrir }: { r: Rendicion; onAbrir: () => void }) {
             {r.origen === "PORTAL" && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500">Portal</span>}
           </span>
           <span className="mt-0.5 block truncate text-sm text-slate-500">{r.descripcion}</span>
-          {(errores > 0 || avisos > 0) && (
-            <span className={cn("mt-0.5 block text-xs font-medium", errores ? "text-red-600" : "text-amber-700")}>
-              {errores > 0 ? `${errores} cosa${errores > 1 ? "s" : ""} por corregir` : `${avisos} observación${avisos > 1 ? "es" : ""}`} →
+          {r.motivos.length > 0 && (
+            <span className={cn("mt-0.5 block truncate text-xs font-medium", r.motivos[0].nivel === "ERROR" ? "text-red-600" : "text-amber-700")}>
+              {r.motivos[0].nivel === "ERROR" ? "Motivo: " : "Observación: "}{r.motivos[0].error}
+              {r.motivos.length > 1 && ` (+${r.motivos.length - 1} más)`}
             </span>
           )}
         </span>

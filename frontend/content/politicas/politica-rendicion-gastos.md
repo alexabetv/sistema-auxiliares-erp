@@ -183,20 +183,21 @@ por tres segmentos: **compañía**, **cuenta** y **centro de costo (CeCo)**.
 | 110221020 | IVA crédito fiscal (ver [sección 7](#impuestos)) |
 | 110225050 | Cuenta transitoria para anticipos y gastos sin categoría |
 
-**Centros de costo:** `4301`, `4601`, `5201` y `9401`, más `00` solo para la
+**Centros de costo:** `4301` (Operaciones), `4601` (Comercial), `5201` (Producción),
+`9401` (Administración) y `9501` (Gerencia de Proyectos), más `00` solo para la
 cuenta de fondos por rendir.
 
 **Catálogo de combinaciones (compañía 01):**
 
-| Cuenta | 00 | 4301 | 4601 | 5201 | 9401 |
-|---|---|---|---|---|---|
-| 210171010 | Vigente | – | – | – | – |
-| 610110010 | – | Vigente | Vigente | Vigente | Vigente |
-| 610120020 | – | Vigente | Vigente | Vigente | Vigente |
-| 610130030 | – | Vigente | Vigente | Vigente | Vigente |
-| 610140040 | – | **Vencida** | Vigente | Vigente | **No existe** |
-| 110221020 | – | Vigente | Vigente | Vigente | Vigente |
-| 110225050 | – | Vigente | Vigente | Vigente | Vigente |
+| Cuenta | 00 | 4301 | 4601 | 5201 | 9401 | 9501 |
+|---|---|---|---|---|---|---|
+| 210171010 | Vigente | – | – | – | – | – |
+| 610110010 | – | Vigente | Vigente | Vigente | Vigente | Vigente |
+| 610120020 | – | Vigente | Vigente | Vigente | Vigente | Vigente |
+| 610130030 | – | Vigente | Vigente | Vigente | Vigente | Vigente |
+| 610140040 | – | **Vencida** | Vigente | Vigente | **No existe** | Vigente |
+| 110221020 | – | Vigente | Vigente | Vigente | Vigente | Vigente |
+| 110225050 | – | Vigente | Vigente | Vigente | Vigente | Vigente |
 
 Qué significa cada caso:
 
@@ -291,8 +292,18 @@ contabilidad y responder a auditorías. No se usan para otros fines.
   rechazar documentos manualmente y crea, desactiva o restablece las cuentas de
   los trabajadores.
 - **Consulta (Contabilidad):** ve la información del panel, sin modificarla.
-- **Rendidor (trabajador):** ve **solo sus propias rendiciones** y puede
-  ingresar rendiciones nuevas. No puede ver datos de otras personas.
+- **Rendidor (trabajador):** ve **solo sus propias rendiciones**, su fondo
+  (regular y de emergencia), lo que se le debe reembolsar, los totales de su
+  área y sus datos bancarios. Puede ingresar rendiciones nuevas. No puede ver
+  datos de otras personas.
+
+**Segregación de funciones.** La información contable (plan de cuentas,
+centros de costo, catálogo de combinaciones, mensajes técnicos de la revisión y
+respuestas del ERP) es de uso exclusivo de Contabilidad. El portal del
+trabajador no la recibe: el trabajador elige solo el tipo de gasto y el sistema
+asigna la imputación contable. Así se evita que un rol operativo conozca o
+manipule la imputación de sus propios gastos (ISO/IEC 27001, controles de
+segregación de funciones y de restricción de acceso a la información).
 
 **Cómo se protegen.**
 
@@ -305,6 +316,10 @@ contabilidad y responder a auditorías. No se usan para otros fines.
   mostrar a cada trabajador únicamente sus rendiciones. El portal toma el RUT
   de la cuenta con la que se ingresó, nunca de lo que se escriba en la pantalla,
   y lo muestra parcialmente oculto.
+- Los **datos bancarios** los registra el propio trabajador y la cuenta debe
+  estar a su nombre (titular y RUT se toman de su ficha). Una vez guardada, el
+  portal la muestra enmascarada; el número completo solo lo ve el
+  Administrador al transferir un reembolso.
 - Las credenciales de los sistemas se guardan fuera del código fuente.
 
 **Cuánto se conservan.** Los datos de las rendiciones se conservan mientras
@@ -313,3 +328,21 @@ sean necesarios para la contabilidad y las auditorías, y por un máximo de
 
 **Derechos de las personas.** Quien rinde puede pedir a Contabilidad ver o
 corregir sus datos.
+
+## 12. Fondos de emergencia y reembolsos {#reembolsos}
+
+**[Regla de la empresa]**
+
+- Cada área tiene, además de su presupuesto, una **reserva de emergencia** para
+  imprevistos del trabajo (por ejemplo, una reparación en terreno). El
+  trabajador la solicita a su jefatura y Contabilidad registra el **fondo de
+  emergencia** en su cuenta; se suma a su saldo y se rinde igual que el fondo
+  regular.
+- Si las rendiciones **aprobadas** de un trabajador superan todo lo que se le
+  entregó (fondo regular, de emergencia y reembolsos anteriores), la diferencia
+  la pagó de su bolsillo. Ese monto aparece en su portal como **por
+  reembolsar**.
+- Tesorería transfiere el reembolso a la cuenta bancaria que el trabajador
+  registró en el portal. Sin cuenta registrada no se puede reembolsar.
+- Lo que está **en revisión** o **rechazado** no genera reembolso hasta que se
+  apruebe.

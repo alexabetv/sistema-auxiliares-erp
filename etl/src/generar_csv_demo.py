@@ -51,7 +51,7 @@ COLS_LIN = [
 # Personas ficticias (rendidores de gastos)
 NOMBRES = [
     'Camila Rojas Fuentes', 'Matias Soto Herrera', 'Valentina Diaz Morales',
-    'Benjamin Castro Pino', 'Fernanda Lagos Riquelme', 'Joaquin Vera Salinas',
+    'Benjamin Castro Pino', 'Alexabet Villasmil', 'Joaquin Vera Salinas',
     'Antonia Munoz Bravo', 'Tomas Araya Contreras', 'Isidora Pena Valdes',
     'Diego Navarro Toledo', 'Javiera Sepulveda Rios', 'Lucas Fuentealba Ortiz',
 ]
@@ -68,6 +68,10 @@ CUENTAS_GASTO = {
 }
 CECOS = ['4301', '4601', '5201', '9401']
 CECOS_SIN_CUENTA_MATERIALES = {'9401'}   # combinacion que NO existe en el catalogo
+# Centros de costo que solo existen en el catalogo (areas sin documentos demo
+# generados al azar): 9501 = Gerencia de Proyectos. Van aparte para no cambiar
+# la secuencia aleatoria de los documentos ni los casos sembrados.
+CECOS_SOLO_CATALOGO = ['9501']
 COMBINACION_VENCIDA = (COMPANIA, '610140040', '4301')
 
 
@@ -89,7 +93,7 @@ def generar_catalogo():
     filas = [{'seg1_compania': COMPANIA, 'seg2_cuenta': CUENTA_PASIVO, 'seg3_ceco': '00',
               'descripcion': 'Fondos por rendir - pasivo', 'vigente': 'S'}]
     for cuenta in list(CUENTAS_GASTO) + [CUENTA_IVA, CUENTA_GENERICA]:
-        for ceco in CECOS:
+        for ceco in CECOS + CECOS_SOLO_CATALOGO:
             if cuenta == '610140040' and ceco in CECOS_SIN_CUENTA_MATERIALES:
                 continue
             vigente = 'N' if (COMPANIA, cuenta, ceco) == COMBINACION_VENCIDA else 'S'

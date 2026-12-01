@@ -1,15 +1,17 @@
 // /portal/nueva — asistente para ingresar una rendicion.
 // Pide todo lo necesario, valida en vivo con las mismas reglas que el
 // servidor (src/lib/rendicion.ts) y explica cada problema con su seccion de
-// la politica. Los datos del trabajador (nombre, RUT, CeCo) ya vienen de su
-// cuenta. El borrador se guarda en este navegador hasta enviarlo.
+// la politica. Los datos del trabajador (nombre, RUT, area) ya vienen de su
+// cuenta. La imputacion contable (cuenta y centro de costo) la hace el
+// servidor: aqui el trabajador solo elige el tipo de gasto, entre los que su
+// area tiene habilitados. El borrador se guarda en este navegador hasta enviarlo.
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
 import {
-  ArrowLeft, ArrowRight, BookOpen, Bus, Car, Check, CheckCircle2, Copy, FileCheck2, Info, Loader2, Package, Plus,
+  ArrowLeft, ArrowRight, BookOpen, Bus, Car, Check, CheckCircle2, Copy, FileCheck2, HandCoins, Info, Landmark, Loader2, Package, Plus,
   PiggyBank, Receipt, Send, ShieldCheck, Trash2, TriangleAlert, Utensils, XCircle,
 } from "lucide-react";
 import PortalLayout from "@/layouts/PortalLayout";
@@ -19,10 +21,13 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  Combinacion, desglosarIva, LineaEntrada, MAX_LINEAS, Problema, RendicionEntrada, TIPOS_GASTO, tipoPorId,
+  desglosarIva, HabilitacionGastos, LineaEntrada, MAX_LINEAS, Problema, RendicionEntrada, TIPOS_GASTO, tipoPorId,
   totalRendicion, validarRendicion,
 } from "@/lib/rendicion";
 import { enlacePolitica, URL_POLITICA_PORTAL } from "@/lib/reglas";
+import { entregado, ETIQUETA_CUENTA } from "@/lib/fondosTipos";
+import FormularioBanco from "@/components/portal/FormularioBanco";
+import type { BancoPortal } from "@/components/portal/modelo";
 import { enmascararRut } from "@/lib/rut";
 import { fecha, pesos } from "@/lib/formato";
 import { cn } from "@/lib/utils";
@@ -31,10 +36,10 @@ const ICONOS: Record<string, typeof Bus> = { movilizacion: Bus, alimentacion: Ut
 const PASOS = ["Datos", "Gastos", "Revisión", "Enviar"] as const;
 const hoy = () => new Date().toLocaleDateString("en-CA");
 
-interface Trabajador { nombre: string; rut: string; cargo: string; area: string; centroCosto: string }
+interface Trabajador { nombre: string; rut: string; cargo: string; area: string }
 
-const lineaNueva = (ceco: string): LineaEntrada => ({
-  fecha: hoy(), tipoGasto: "", centroCosto: ceco, descripcion: "", nroComprobante: "", conIva: false, total: 0,
+const lineaNueva = (): LineaEntrada => ({
+  fecha: hoy(), tipoGasto: "", descripcion: "", nroComprobante: "", conIva: false, total: 0,
 });
 
 export default function NuevaRendicion() {
@@ -43,8 +48,10 @@ export default function NuevaRendicion() {
   const claveBorrador = `portal.borrador.${session?.user?.email ?? "anon"}`;
 
   const [trabajador, setTrabajador] = useState<Trabajador | null>(null);
-  const [catalogo, setCatalogo] = useState<Combinacion[] | null>(null);
-  const [saldo, setSaldo] = useState<{ disponible: number; asignado: number; area: string } | null>(null);
+  const [habilitacion, setHabilitacion] = useState<HabilitacionGastos | null>(null);
+  const [saldo, setSaldo] = useState<{ disponible: number; entregado: number; area: string } | null>(null);
+  const [banco, setBanco] = useState<BancoPortal | null>(null);
+  const [pagoPropioMarcado, setPagoPropioMarcado] = useState(false);
   const [paso, setPaso] = useState(0);
   const [r, setR] = useState<RendicionEntrada>({ fechaDocumento: hoy(), descripcion: "", anticipo: "", lineas: [] });
   const [declaracion, setDeclaracion] = useState(false);
@@ -54,13 +61,14 @@ export default function NuevaRendicion() {
   const restaurado = useRef(false);
   const enviado = useRef(false);
 
-  // Datos del trabajador y catalogo contable
+  // Datos del trabajador y tipos de gasto habilitados para su area
   useEffect(() => {
     Promise.all([fetch("/api/portal/datos").then((x) => x.json()), fetch("/api/portal/catalogo").then((x) => x.json())])
       .then(([d, c]) => {
         setTrabajador(d.trabajador ?? null);
-        if (d.fondo) setSaldo({ disponible: d.fondo.disponible, asignado: d.fondo.asignado, area: d.fondo.area });
-        setCatalogo(c.combinaciones ?? []);
+        if (d.fondo) setSaldo({ disponible: d.fondo.disponible, entregado: entregado(d.fondo), area: d.fondo.area });
+        setBanco(d.banco ?? null);
+        setHabilitacion(c.habilitacion ?? null);
       })
       .catch(() => toast.error("No se pudieron cargar tus datos. Recarga la página."));
   }, []);
@@ -74,7 +82,8 @@ export default function NuevaRendicion() {
       if (b) {
         const g = JSON.parse(b) as { r: RendicionEntrada; paso: number };
         if (g.r?.lineas) {
-          setR(g.r);
+          // Borradores antiguos traian el centro de costo: ya no se usa
+          setR({ ...g.r, lineas: g.r.lineas.map(({ fecha, tipoGasto, descripcion, nroComprobante, conIva, total }) => ({ fecha, tipoGasto, descripcion, nroComprobante, conIva, total })) });
           setPaso(Math.min(g.paso ?? 0, 2));
           toast("Recuperamos tu borrador", { description: "Puedes seguir donde quedaste.", action: { label: "Descartar", onClick: () => descartar() } });
         }
@@ -87,10 +96,10 @@ export default function NuevaRendicion() {
     try { localStorage.setItem(claveBorrador, JSON.stringify({ r, paso })); } catch { /* sin almacenamiento */ }
   }, [r, paso, claveBorrador]);
 
-  // Primer gasto con el centro de costo del trabajador
+  // Primer gasto
   useEffect(() => {
-    if (trabajador && r.lineas.length === 0 && paso === 1) setR((x) => ({ ...x, lineas: [lineaNueva(trabajador.centroCosto)] }));
-  }, [trabajador, paso, r.lineas.length]);
+    if (r.lineas.length === 0 && paso === 1) setR((x) => ({ ...x, lineas: [lineaNueva()] }));
+  }, [paso, r.lineas.length]);
 
   // Avisar antes de salir con datos sin enviar
   const conDatos = r.descripcion.trim().length > 0 || r.lineas.some((l) => l.total > 0);
@@ -102,17 +111,21 @@ export default function NuevaRendicion() {
 
   const descartar = () => {
     try { localStorage.removeItem(claveBorrador); } catch { /* nada */ }
-    setR({ fechaDocumento: hoy(), descripcion: "", anticipo: "", lineas: trabajador ? [lineaNueva(trabajador.centroCosto)] : [] });
+    setR({ fechaDocumento: hoy(), descripcion: "", anticipo: "", lineas: [lineaNueva()] });
     setPaso(0);
     setTocado(new Set());
   };
 
-  const problemas = useMemo(() => validarRendicion(r, catalogo), [r, catalogo]);
+  const problemas = useMemo(() => validarRendicion(r, habilitacion), [r, habilitacion]);
   const de = (campo: string) => problemas.filter((p) => p.campo === campo);
   const erroresPaso = (n: number) => problemas.filter((p) => p.nivel === "error" && (n === 0 ? !p.campo.startsWith("lineas") : p.campo.startsWith("lineas")));
   const total = totalRendicion(r.lineas);
   const errores = problemas.filter((p) => p.nivel === "error");
   const avisos = problemas.filter((p) => p.nivel === "aviso");
+  // Dinero propio: lo que excede su saldo lo puso de su bolsillo (o lo declara el)
+  const excedente = saldo ? Math.max(0, total - Math.max(saldo.disponible, 0)) : 0;
+  const pagoPropio = excedente > 0 || pagoPropioMarcado;
+  const faltaBanco = pagoPropio && !banco;
 
   const tocar = (...c: string[]) => setTocado((t) => new Set([...t, ...c]));
   const verCampo = (c: string) => tocado.has(c) || tocado.has("*");
@@ -138,7 +151,7 @@ export default function NuevaRendicion() {
       const res = await fetch("/api/portal/rendiciones", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...r, declaracion }),
+        body: JSON.stringify({ ...r, declaracion, pagoPropio }),
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -171,7 +184,7 @@ export default function NuevaRendicion() {
               <div className="rounded-xl border border-dashed bg-slate-50 p-3 text-sm">
                 <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-slate-500"><Info className="h-3.5 w-3.5" /> Tus datos se completan solos</p>
                 {trabajador ? (
-                  <p className="text-slate-700"><strong>{trabajador.nombre}</strong> · RUT <span className="font-mono">{enmascararRut(trabajador.rut)}</span> · {trabajador.cargo} · CeCo <span className="font-mono">{trabajador.centroCosto}</span></p>
+                  <p className="text-slate-700"><strong>{trabajador.nombre}</strong> · RUT <span className="font-mono">{enmascararRut(trabajador.rut)}</span> · {trabajador.cargo} · {trabajador.area}</p>
                 ) : <Skeleton className="h-5 w-3/4" />}
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -197,14 +210,14 @@ export default function NuevaRendicion() {
           {paso === 1 && (
             <div className="space-y-4">
               {r.lineas.map((l, i) => (
-                <Gasto key={i} n={i} l={l} catalogo={catalogo} problemas={problemas.filter((p) => p.campo.startsWith(`lineas.${i}.`))}
+                <Gasto key={i} n={i} l={l} habilitacion={habilitacion} problemas={problemas.filter((p) => p.campo.startsWith(`lineas.${i}.`))}
                   ver={(c) => verCampo(`lineas.${i}.${c}`)} tocar={(c) => tocar(`lineas.${i}.${c}`)}
                   onCambiar={(c) => actualizarLinea(i, c)}
                   onDuplicar={r.lineas.length < MAX_LINEAS ? () => setR((x) => ({ ...x, lineas: [...x.lineas.slice(0, i + 1), { ...l, nroComprobante: "" }, ...x.lineas.slice(i + 1)] })) : undefined}
                   onQuitar={r.lineas.length > 1 ? () => setR((x) => ({ ...x, lineas: x.lineas.filter((_, k) => k !== i) })) : undefined} />
               ))}
               {r.lineas.length < MAX_LINEAS && (
-                <button onClick={() => setR((x) => ({ ...x, lineas: [...x.lineas, lineaNueva(trabajador?.centroCosto ?? "")] }))}
+                <button onClick={() => setR((x) => ({ ...x, lineas: [...x.lineas, lineaNueva()] }))}
                   className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-slate-300 bg-white py-4 text-sm font-semibold text-slate-500 transition-colors hover:border-red-300 hover:text-red-600">
                   <Plus className="h-4 w-4" /> Agregar otro gasto
                 </button>
@@ -228,7 +241,7 @@ export default function NuevaRendicion() {
                       const { neto, iva } = desglosarIva(l.total, l.conIva);
                       return (
                         <tr key={i}>
-                          <td className="px-3 py-2"><p className="font-medium">{l.descripcion || "—"}</p><p className="text-xs text-slate-500">{tipoPorId(l.tipoGasto)?.nombre} · CeCo {l.centroCosto} · {fecha(`${l.fecha}T12:00:00`)} · Doc. {l.nroComprobante}</p></td>
+                          <td className="px-3 py-2"><p className="font-medium">{l.descripcion || "—"}</p><p className="text-xs text-slate-500">{tipoPorId(l.tipoGasto)?.nombre} · {fecha(`${l.fecha}T12:00:00`)} · Doc. {l.nroComprobante}</p></td>
                           <td className="px-3 py-2 text-right tabular-nums">{pesos(neto)}</td>
                           <td className="px-3 py-2 text-right tabular-nums text-slate-500">{iva ? pesos(iva) : "—"}</td>
                           <td className="px-3 py-2 text-right font-semibold tabular-nums">{pesos(l.total)}</td>
@@ -258,13 +271,39 @@ export default function NuevaRendicion() {
                   (<Link href={enlacePolitica("respaldos", URL_POLITICA_PORTAL)} target="_blank" className="font-medium text-red-700 underline">política, sección 5</Link>).
                 </span>
               </label>
+              {/* Dinero propio: cuenta para el reembolso */}
+              <div className={cn("space-y-3 rounded-xl border p-4", pagoPropio ? "border-sky-200 bg-sky-50/60" : "")}>
+                {excedente > 0 ? (
+                  <p className="flex items-start gap-2 text-sm text-sky-900">
+                    <HandCoins className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>Esta rendición supera tu saldo por <strong>{pesos(excedente)}</strong>: esa parte la pagaste de tu bolsillo. Si se aprueba, Tesorería te la reembolsa.</span>
+                  </p>
+                ) : (
+                  <label className="flex cursor-pointer items-start gap-3 text-sm text-neutral-700">
+                    <Checkbox checked={pagoPropioMarcado} onCheckedChange={(c) => setPagoPropioMarcado(c === true)} className="mt-0.5" />
+                    <span>Pagué alguno de estos gastos con mi propio dinero y necesito que me lo reembolsen.</span>
+                  </label>
+                )}
+                {pagoPropio && (banco ? (
+                  <p className="flex flex-wrap items-center gap-x-2 text-sm text-sky-900">
+                    <Landmark className="h-4 w-4" /> Te reembolsaremos en <strong>{banco.banco}</strong> · {ETIQUETA_CUENTA[banco.tipoCuenta]} <span className="font-mono">{banco.numeroCuenta}</span>
+                    <Link href="/portal/cuenta" target="_blank" className="text-xs font-semibold underline">Cambiar</Link>
+                  </p>
+                ) : trabajador && (
+                  <div className="rounded-xl bg-white p-3 ring-1 ring-sky-200">
+                    <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-sky-900"><Landmark className="h-4 w-4" /> ¿A qué cuenta te devolvemos el dinero?</p>
+                    <FormularioBanco nombre={trabajador.nombre} inicial={{ correoAviso: session?.user?.email ?? "" }} onGuardado={setBanco} />
+                  </div>
+                ))}
+              </div>
               <div className="flex gap-2 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
                 <Info className="mt-0.5 h-4 w-4 shrink-0" />
-                <p>Después de enviarla verás la rendición <strong>«En revisión»</strong>. En la próxima corrida del proceso automático se valida con todas las reglas y pasa a aprobada, con observaciones o rechazada. Hasta entonces puedes anularla.</p>
+                <p>Después de enviarla verás la rendición <strong>«En revisión»</strong>. En la próxima corrida del proceso automático se revisa y pasa a aprobada, con observaciones o rechazada. Hasta entonces puedes anularla.</p>
               </div>
               {errorEnvio && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{errorEnvio}</p>}
+              {faltaBanco && <p className="text-center text-xs font-medium text-sky-800">Registra tu cuenta bancaria para poder enviar la rendición.</p>}
               <Button className="con-brillo fondo-marca h-12 w-full gap-2 text-base font-semibold text-white shadow-md shadow-red-200 hover:shadow-lg"
-                disabled={!declaracion || enviando || errores.length > 0} onClick={enviar}>
+                disabled={!declaracion || enviando || errores.length > 0 || faltaBanco} onClick={enviar}>
                 {enviando ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />} Enviar rendición por {pesos(total)}
               </Button>
             </Tarjeta>
@@ -322,9 +361,9 @@ export default function NuevaRendicion() {
 }
 
 /** Saldo del fondo antes y despues de esta rendicion (aviso si no alcanza). */
-function SaldoDespues({ saldo, total }: { saldo: { disponible: number; asignado: number; area: string }; total: number }) {
+function SaldoDespues({ saldo, total }: { saldo: { disponible: number; entregado: number; area: string }; total: number }) {
   const despues = saldo.disponible - total;
-  const base = Math.max(saldo.asignado, 1);
+  const base = Math.max(saldo.entregado, 1);
   const pctAntes = Math.max(0, Math.min((saldo.disponible / base) * 100, 100));
   const pctDespues = Math.max(0, Math.min((despues / base) * 100, 100));
   const noAlcanza = total > 0 && despues < 0;
@@ -341,7 +380,7 @@ function SaldoDespues({ saldo, total }: { saldo: { disponible: number; asignado:
       </div>
       {noAlcanza && (
         <p className="flex items-start gap-1.5 text-[11px] font-medium text-amber-800">
-          <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" /> Supera tu saldo por {pesos(-despues)}. Puedes enviarla igual: Contabilidad revisará la diferencia con tu área.
+          <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" /> Supera tu saldo por {pesos(-despues)}. Puedes enviarla igual: si se aprueba, Tesorería te reembolsa la diferencia en tu cuenta bancaria.
         </p>
       )}
     </div>
@@ -420,22 +459,16 @@ function ListaProblemas({ problemas }: { problemas: Problema[] }) {
   );
 }
 
-function Gasto({ n, l, catalogo, problemas, ver, tocar, onCambiar, onDuplicar, onQuitar }: {
-  n: number; l: LineaEntrada; catalogo: Combinacion[] | null; problemas: Problema[];
+function Gasto({ n, l, habilitacion, problemas, ver, tocar, onCambiar, onDuplicar, onQuitar }: {
+  n: number; l: LineaEntrada; habilitacion: HabilitacionGastos | null; problemas: Problema[];
   ver: (c: string) => boolean; tocar: (c: string) => void; onCambiar: (c: Partial<LineaEntrada>) => void;
   onDuplicar?: () => void; onQuitar?: () => void;
 }) {
   const tipo = tipoPorId(l.tipoGasto);
   const de = (c: string) => (ver(c) ? problemas.filter((p) => p.campo.endsWith(`.${c}`)) : []);
   const { neto, iva } = desglosarIva(l.total || 0, l.conIva);
-  // Centros de costo que admite la cuenta del tipo elegido (segun el catalogo)
-  const cecos = useMemo(() => {
-    const todos = [...new Set((catalogo ?? []).filter((c) => c.centroCosto !== "00").map((c) => c.centroCosto))].sort();
-    return todos.map((ceco) => {
-      const combo = tipo ? catalogo?.find((c) => c.cuenta === tipo.cuenta && c.centroCosto === ceco) : undefined;
-      return { ceco, ok: !tipo || (!!combo && combo.vigente), motivo: !tipo ? "" : !combo ? "no habilitado" : !combo.vigente ? "vencido" : "" };
-    });
-  }, [catalogo, tipo]);
+  const habilitado = (id: string) => !habilitacion || habilitacion.tipos[id] !== false;
+  const admiteIva = !habilitacion || habilitacion.admiteIva;
   const conError = problemas.some((p) => p.nivel === "error") && problemas.some((p) => ver(p.campo.split(".").pop()!));
 
   return (
@@ -457,14 +490,16 @@ function Gasto({ n, l, catalogo, problemas, ver, tocar, onCambiar, onDuplicar, o
           {TIPOS_GASTO.map((t) => {
             const Icon = ICONOS[t.id];
             const sel = l.tipoGasto === t.id;
+            const ok = habilitado(t.id);
             return (
-              <button key={t.id} type="button" role="radio" aria-checked={sel}
-                onClick={() => { onCambiar({ tipoGasto: t.id, conIva: t.iva }); tocar("tipoGasto"); }}
-                className={cn("flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-all",
-                  sel ? "border-red-500 bg-red-50 ring-2 ring-red-100" : "hover:border-slate-300 hover:bg-slate-50")}>
+              <button key={t.id} type="button" role="radio" aria-checked={sel} disabled={!ok && !sel}
+                title={ok ? undefined : "No habilitado para tu área"}
+                onClick={() => { onCambiar({ tipoGasto: t.id, conIva: t.iva && admiteIva }); tocar("tipoGasto"); }}
+                className={cn("flex flex-col items-start gap-1 rounded-xl border p-3 text-left transition-all disabled:cursor-not-allowed disabled:opacity-45",
+                  sel ? (ok ? "border-red-500 bg-red-50 ring-2 ring-red-100" : "border-red-300 bg-red-50") : "hover:border-slate-300 hover:bg-slate-50")}>
                 <Icon className={cn("h-5 w-5", sel ? "text-red-600" : "text-slate-400")} />
                 <span className="text-sm font-semibold text-slate-800">{t.nombre}</span>
-                <span className="line-clamp-2 text-[11px] leading-snug text-slate-500">{t.ejemplos}</span>
+                <span className="line-clamp-2 text-[11px] leading-snug text-slate-500">{ok ? t.ejemplos : "No habilitado para tu área"}</span>
               </button>
             );
           })}
@@ -495,21 +530,7 @@ function Gasto({ n, l, catalogo, problemas, ver, tocar, onCambiar, onDuplicar, o
           onBlur={() => tocar("descripcion")} onChange={(e) => onCambiar({ descripcion: e.target.value })} />
       </Campo>
 
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-1.5">
-          <Label className="text-sm">Centro de costo</Label>
-          <div className="flex flex-wrap gap-1.5">
-            {cecos.length === 0 ? <span className="text-xs text-slate-400">Catálogo no disponible: se validará en la revisión.</span> : cecos.map((c) => (
-              <button key={c.ceco} type="button" disabled={!c.ok} onClick={() => { onCambiar({ centroCosto: c.ceco }); tocar("centroCosto"); }}
-                title={c.ok ? undefined : `Este tipo de gasto está ${c.motivo} en el CeCo ${c.ceco}`}
-                className={cn("rounded-lg border px-3 py-1.5 font-mono text-sm transition-colors",
-                  l.centroCosto === c.ceco ? (c.ok ? "border-marca bg-marca text-white" : "border-red-300 bg-red-50 text-red-700") : c.ok ? "hover:bg-slate-50" : "cursor-not-allowed text-slate-300 line-through")}>
-                {c.ceco}
-              </button>
-            ))}
-          </div>
-          {de("centroCosto").map((p, i) => <MensajeProblema key={i} p={p} />)}
-        </div>
+      <div>
         <div className="space-y-1.5">
           <Label className="text-sm">¿Incluye IVA recuperable?</Label>
           <div className="flex items-center gap-3">

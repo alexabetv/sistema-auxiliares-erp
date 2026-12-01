@@ -1,14 +1,17 @@
 // /admin/fondos — fondos por rendir de cada area.
-// Cada area tiene un presupuesto y lo reparte entre sus trabajadores. Lo que
-// el ETL aprueba descuenta del saldo del trabajador; lo rechazado no.
-// Admin: cambia presupuestos y registra asignaciones, devoluciones y ajustes.
-// Viewer: solo consulta.
+// Cada area tiene un presupuesto y una reserva de emergencia, y los reparte
+// entre sus trabajadores. Lo que el ETL aprueba descuenta del saldo del
+// trabajador; lo rechazado no. Si lo aprobado supera lo entregado, la
+// diferencia se le debe reembolsar a su cuenta bancaria.
+// Admin: cambia presupuestos y reservas, registra asignaciones, devoluciones,
+// ajustes, fondos de emergencia y reembolsos, y ve los datos bancarios.
+// Viewer: solo consulta (sin datos bancarios).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
 import {
-  ArrowDownLeft, ArrowUpRight, Building2, Check, Clock, HandCoins, Loader2, Pencil, PiggyBank, RefreshCw,
-  Scale, Search, TriangleAlert, Undo2, Users, Wallet, X,
+  ArrowDownLeft, ArrowUpRight, Building2, Check, Clock, HandCoins, Landmark, Loader2, Pencil, PiggyBank, RefreshCw,
+  Scale, Search, Siren, TriangleAlert, Undo2, Users, Wallet, X,
 } from "lucide-react";
 import AdminLayout from "@/layouts/AdminLayout";
 import { Button } from "@/components/ui/button";
@@ -17,24 +20,30 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ErrorCarga, Insignia, SinDatos } from "@/components/panel/Estados";
 import { useConteo } from "@/hooks/useConteo";
-import { ETIQUETA_MOVIMIENTO, SaldoFondo, TipoMovimiento, usoFondo } from "@/lib/fondosTipos";
+import { entregado, ETIQUETA_CUENTA, ETIQUETA_MOVIMIENTO, SaldoFondo, TipoCuentaBancaria, TipoMovimiento, usoFondo } from "@/lib/fondosTipos";
 import { pesos } from "@/lib/formato";
-import { enmascararRut } from "@/lib/rut";
+import { enmascararRut, formatearRut } from "@/lib/rut";
 import { cn } from "@/lib/utils";
 
 interface TrabajadorFondo extends SaldoFondo {
   rut: string; nombre: string; cargo: string; centroCosto: string;
   cuenta: "ACTIVA" | "DESACTIVADA" | "SIN_CUENTA";
+  tieneBanco: boolean;
 }
 interface AreaFondo extends SaldoFondo {
   nombre: string; centroCosto: string; presupuesto: number; sinAsignar: number; actualizadoEn: string;
+  fondoEmergencia: number; emergenciaLibre: number;
   trabajadores: TrabajadorFondo[];
 }
 interface Movimiento {
   id: string; rut: string; nombre: string; area: string; tipo: TipoMovimiento; monto: number;
   glosa: string; creadoPor: string; creadoEn: string;
 }
-interface Datos { areas: AreaFondo[]; movimientos: Movimiento[] }
+interface Diagnostico { documentos: number; sinRut: number }
+interface Datos { areas: AreaFondo[]; movimientos: Movimiento[]; diagnostico: Diagnostico }
+interface DatosBanco {
+  banco: string; tipoCuenta: TipoCuentaBancaria; numeroCuenta: string; titular: string; rutTitular: string; correoAviso: string;
+}
 
 // Colores de los segmentos de presupuesto
 const SEG = {
@@ -54,7 +63,7 @@ export default function PaginaFondos() {
   const [recargando, setRecargando] = useState(false);
   const [areaSel, setAreaSel] = useState<string | null>(null);
   const [buscar, setBuscar] = useState("");
-  const [mover, setMover] = useState<{ t: TrabajadorFondo; area: AreaFondo } | null>(null);
+  const [mover, setMover] = useState<{ t: TrabajadorFondo; area: AreaFondo; tipo?: TipoMovimiento } | null>(null);
   const [destacado, setDestacado] = useState<string | null>(null);
 
   const cargar = useCallback(async (silencioso = false) => {
@@ -75,14 +84,19 @@ export default function PaginaFondos() {
   useEffect(() => { cargar(); }, [cargar]);
 
   const totales = useMemo(() => {
-    const t = { presupuesto: 0, asignado: 0, consumido: 0, comprometido: 0, disponible: 0, sinAsignar: 0, trabajadores: 0 };
+    const t = {
+      presupuesto: 0, asignado: 0, consumido: 0, comprometido: 0, disponible: 0, sinAsignar: 0, trabajadores: 0,
+      emergencia: 0, porReembolsar: 0, deudores: 0, deudoresSinBanco: 0,
+    };
     for (const a of datos?.areas ?? []) {
       t.presupuesto += a.presupuesto; t.asignado += a.asignado; t.consumido += a.consumido;
       t.comprometido += a.comprometido; t.disponible += Math.max(a.disponible, 0); t.sinAsignar += Math.max(a.sinAsignar, 0);
-      t.trabajadores += a.trabajadores.length;
+      t.trabajadores += a.trabajadores.length; t.emergencia += a.emergencia; t.porReembolsar += a.porReembolsar;
+      for (const w of a.trabajadores) if (w.porReembolsar > 0) { t.deudores++; if (!w.tieneBanco) t.deudoresSinBanco++; }
     }
     return t;
   }, [datos]);
+  const diag = datos?.diagnostico;
 
   const area = datos?.areas.find((a) => a.nombre === areaSel) ?? null;
   const trabajadores = useMemo(() => {
@@ -111,13 +125,41 @@ export default function PaginaFondos() {
         <div className="tarjeta"><ErrorCarga mensaje={error} onReintentar={() => cargar()} /></div>
       ) : (
         <div className="space-y-5">
+          {/* Diagnostico: datos que hacen que los saldos no cuadren */}
+          {/* Un documento suelto sin RUT es un caso de error normal (lo rechaza el ETL);
+              la mitad o mas sin RUT indica una base poblada con un ETL antiguo. */}
+          {diag && (diag.documentos === 0 || diag.sinRut * 2 >= diag.documentos) && (
+            <div className="flex items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" role="status">
+              <TriangleAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+              <div className="space-y-1">
+                <p className="font-semibold">Los saldos no reflejan lo rendido</p>
+                {diag.documentos === 0 ? (
+                  <p>No hay documentos publicados: lo rendido aún no descuenta de nadie. Ejecuta el ETL contra esta base (<code className="rounded bg-amber-100 px-1">python src/etl_aux_erp.py --una-vez --limpiar-panel</code>).</p>
+                ) : (
+                  <p>{diag.sinRut} de {diag.documentos} documentos no tienen el RUT de quien rindió, así que no descuentan de ningún fondo. La base se pobló con una versión anterior del ETL: vuelve a ejecutarlo con <code className="rounded bg-amber-100 px-1">--limpiar-panel</code>.</p>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Reembolsos pendientes */}
+          {totales.porReembolsar > 0 && (
+            <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-sky-900">
+              <HandCoins className="h-5 w-5 shrink-0 text-sky-700" />
+              <p className="flex-1">
+                Se deben <strong>{pesos(totales.porReembolsar)}</strong> a {totales.deudores} trabajador{totales.deudores > 1 ? "es" : ""} que gastaron más de lo entregado.
+                {totales.deudoresSinBanco > 0 && <> {totales.deudoresSinBanco} aún no registra{totales.deudoresSinBanco > 1 ? "n" : ""} su cuenta bancaria.</>}
+              </p>
+            </div>
+          )}
+
           {/* Resumen general */}
           <section className="fondo-marca relative overflow-hidden rounded-3xl p-5 text-white shadow-xl shadow-red-900/15 sm:p-6">
             <div className="trama-lineas pointer-events-none absolute inset-0 opacity-60" />
             <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 animate-flotar rounded-full bg-white/10 blur-2xl" />
             <div className="relative grid grid-cols-2 gap-4 lg:grid-cols-4">
               <Kpi etiqueta="Presupuesto total" valor={totales.presupuesto} Icon={Building2} detalle={`${datos?.areas.length ?? "–"} áreas`} cargando={!datos} />
-              <Kpi etiqueta="Asignado a trabajadores" valor={totales.asignado} Icon={HandCoins} detalle={`${totales.trabajadores} trabajadores`} cargando={!datos} />
+              <Kpi etiqueta="Asignado a trabajadores" valor={totales.asignado} Icon={HandCoins} detalle={`${totales.trabajadores} trabajadores · ${pesos(totales.emergencia)} de emergencia`} cargando={!datos} />
               <Kpi etiqueta="Rendido aprobado" valor={totales.consumido} Icon={ArrowUpRight} detalle={`${pesos(totales.comprometido)} en revisión`} cargando={!datos} />
               <Kpi etiqueta="Sin asignar" valor={totales.sinAsignar} Icon={PiggyBank} detalle="Disponible para repartir" cargando={!datos} />
             </div>
@@ -168,7 +210,8 @@ export default function PaginaFondos() {
                 <ul className="divide-y">
                   {trabajadores.map((t) => (
                     <FilaTrabajador key={t.rut} t={t} esAdmin={esAdmin} destacado={destacado === t.rut}
-                      onMover={() => area && setMover({ t, area })} />
+                      onMover={() => area && setMover({ t, area })}
+                      onReembolsar={() => area && setMover({ t, area, tipo: "REEMBOLSO" })} />
                   ))}
                 </ul>
               )}
@@ -178,7 +221,7 @@ export default function PaginaFondos() {
             <section className="tarjeta overflow-hidden xl:self-start">
               <div className="border-b p-4">
                 <h2 className="flex items-center gap-2 font-display text-base font-extrabold text-neutral-900"><Clock className="h-5 w-5 text-marca" /> Últimos movimientos</h2>
-                <p className="text-xs text-neutral-500">Asignaciones, devoluciones y ajustes registrados.</p>
+                <p className="text-xs text-neutral-500">Asignaciones, devoluciones, ajustes, emergencias y reembolsos.</p>
               </div>
               {!datos ? (
                 <div className="space-y-2 p-4">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-10" />)}</div>
@@ -261,26 +304,28 @@ function TarjetaArea({ a, activa, esAdmin, retraso, onElegir, onGuardado }: {
 }) {
   const [editando, setEditando] = useState(false);
   const [valor, setValor] = useState(String(a.presupuesto));
+  const [editandoReserva, setEditandoReserva] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const uso = a.presupuesto > 0 ? Math.round(((a.consumido + a.comprometido) / a.presupuesto) * 100) : 0;
   const usoAnimado = useConteo(uso, 1000);
 
-  const guardar = async () => {
+  const guardarCampo = async (campo: "presupuesto" | "fondoEmergencia", monto: number) => {
     setGuardando(true);
     try {
       const res = await fetch("/api/fondos/areas", {
         method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nombre: a.nombre, presupuesto: Number(valor.replace(/\D/g, "")) }),
+        body: JSON.stringify({ nombre: a.nombre, [campo]: monto }),
       });
       const d = await res.json().catch(() => ({}));
-      if (!res.ok) { toast.error(d.error ?? "No se pudo guardar"); return; }
-      toast.success(`Presupuesto de ${a.nombre} actualizado`, { description: pesos(d.presupuesto) });
-      setEditando(false);
+      if (!res.ok) { toast.error(d.error ?? "No se pudo guardar"); return false; }
+      toast.success(`${campo === "presupuesto" ? "Presupuesto" : "Reserva de emergencia"} de ${a.nombre} actualizado`, { description: pesos(d[campo]) });
       onGuardado();
+      return true;
     } finally {
       setGuardando(false);
     }
   };
+  const guardar = async () => { if (await guardarCampo("presupuesto", Number(valor.replace(/\D/g, "")))) setEditando(false); };
 
   return (
     <div role="button" tabIndex={0} onClick={onElegir} onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.target === e.currentTarget && onElegir()}
@@ -344,14 +389,59 @@ function TarjetaArea({ a, activa, esAdmin, retraso, onElegir, onGuardado }: {
           <span className="text-right text-neutral-500">Sin asignar <strong className="tabular-nums text-neutral-800">{pesos(a.sinAsignar)}</strong></span>
         </div>
       </div>
+
+      {/* Reserva de emergencia */}
+      <div className="mt-3 border-t border-dashed pt-2.5" onClick={(e) => editandoReserva && e.stopPropagation()}>
+        {editandoReserva ? (
+          <EditorMonto inicial={a.fondoEmergencia} guardando={guardando} etiqueta="reserva de emergencia"
+            onGuardar={async (m) => { if (await guardarCampo("fondoEmergencia", m)) setEditandoReserva(false); }}
+            onCancelar={() => setEditandoReserva(false)} />
+        ) : (
+          <div className="flex items-center gap-2 text-[11px] text-neutral-500">
+            <Siren className="h-3.5 w-3.5 text-violet-500" />
+            <span className="flex-1">Emergencia <strong className="tabular-nums text-neutral-800">{pesos(a.emergencia)}</strong> de {pesos(a.fondoEmergencia)}</span>
+            {esAdmin && (
+              <button onClick={(e) => { e.stopPropagation(); setEditandoReserva(true); }}
+                className="rounded-md p-1 text-neutral-400 opacity-0 transition-opacity hover:bg-neutral-100 hover:text-marca focus-visible:opacity-100 group-hover:opacity-100"
+                aria-label={`Editar reserva de emergencia de ${a.nombre}`} title="Editar reserva de emergencia">
+                <Pencil className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
 
-function FilaTrabajador({ t, esAdmin, destacado, onMover }: { t: TrabajadorFondo; esAdmin: boolean; destacado: boolean; onMover: () => void }) {
+function EditorMonto({ inicial, guardando, etiqueta, onGuardar, onCancelar }: {
+  inicial: number; guardando: boolean; etiqueta: string; onGuardar: (m: number) => void; onCancelar: () => void;
+}) {
+  const [v, setV] = useState(String(Math.round(inicial)));
+  const monto = Number(v || 0);
+  return (
+    <div className="flex items-center gap-1.5">
+      <div className="relative flex-1">
+        <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-sm text-neutral-400">$</span>
+        <Input autoFocus inputMode="numeric" className="h-8 pl-5 text-right text-sm font-semibold tabular-nums" aria-label={etiqueta}
+          value={monto.toLocaleString("es-CL")} onChange={(e) => setV(e.target.value.replace(/\D/g, "").slice(0, 10))}
+          onKeyDown={(e) => { if (e.key === "Enter") onGuardar(monto); if (e.key === "Escape") onCancelar(); }} />
+      </div>
+      <Button size="icon" className="h-8 w-8 shrink-0" onClick={() => onGuardar(monto)} disabled={guardando} aria-label={`Guardar ${etiqueta}`}>
+        {guardando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+      </Button>
+      <Button size="icon" variant="ghost" className="h-8 w-8 shrink-0" onClick={onCancelar} aria-label="Cancelar"><X className="h-4 w-4" /></Button>
+    </div>
+  );
+}
+
+function FilaTrabajador({ t, esAdmin, destacado, onMover, onReembolsar }: {
+  t: TrabajadorFondo; esAdmin: boolean; destacado: boolean; onMover: () => void; onReembolsar: () => void;
+}) {
   const uso = usoFondo(t);
-  const pctConsumido = t.asignado > 0 ? Math.min((t.consumido / t.asignado) * 100, 100) : 0;
-  const pctRevision = t.asignado > 0 ? Math.min((t.comprometido / t.asignado) * 100, 100 - pctConsumido) : 0;
+  const base = entregado(t);
+  const pctConsumido = base > 0 ? Math.min((t.consumido / base) * 100, 100) : 0;
+  const pctRevision = base > 0 ? Math.min((t.comprometido / base) * 100, 100 - pctConsumido) : 0;
   const sobregiro = t.disponible < 0;
   return (
     <li className={cn("flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors duration-700 sm:flex-nowrap", destacado ? "bg-green-50" : "hover:bg-neutral-50")}>
@@ -363,7 +453,14 @@ function FilaTrabajador({ t, esAdmin, destacado, onMover }: { t: TrabajadorFondo
           <span className="font-mono text-neutral-400">{enmascararRut(t.rut)}</span>
           {t.cuenta === "SIN_CUENTA" && <Insignia color="gris" className="px-1.5 py-0 text-[10px]">Sin cuenta</Insignia>}
           {t.cuenta === "DESACTIVADA" && <Insignia color="ambar" className="px-1.5 py-0 text-[10px]">Cuenta desactivada</Insignia>}
+          {t.emergencia > 0 && <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-violet-700"><Siren className="h-3 w-3" /> {pesos(t.emergencia)}</span>}
         </p>
+        {t.porReembolsar > 0 && (
+          <p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-sky-700">
+            <HandCoins className="h-3.5 w-3.5" /> Se le deben {pesos(t.porReembolsar)}
+            {!t.tieneBanco && <span className="font-normal text-amber-700">· sin cuenta bancaria</span>}
+          </p>
+        )}
       </div>
       <div className="order-last w-full sm:order-none sm:w-48">
         <div className="flex h-2 overflow-hidden rounded-full bg-neutral-100" title={`Usado ${Math.round(uso)}%`}>
@@ -371,7 +468,7 @@ function FilaTrabajador({ t, esAdmin, destacado, onMover }: { t: TrabajadorFondo
           <span className="h-full bg-amber-400 transition-[width] duration-700" style={{ width: `${pctRevision}%` }} />
         </div>
         <p className="mt-1 flex justify-between text-[11px] text-neutral-500">
-          <span>{pesos(t.consumido)} de {pesos(t.asignado)}</span>
+          <span>{pesos(t.consumido)} de {pesos(base)}</span>
           <span className={cn("font-semibold tabular-nums", uso > 100 ? "text-marca" : uso > 80 ? "text-amber-700" : "text-neutral-600")}>{Math.round(uso)}%</span>
         </p>
       </div>
@@ -382,9 +479,17 @@ function FilaTrabajador({ t, esAdmin, destacado, onMover }: { t: TrabajadorFondo
         </p>
       </div>
       {esAdmin && (
-        <Button size="sm" variant="outline" className="shrink-0 gap-1.5 border-red-200 text-marca hover:bg-red-50 hover:text-red-700" onClick={onMover}>
-          <HandCoins className="h-4 w-4" /> Mover fondos
-        </Button>
+        <div className="flex shrink-0 gap-1.5">
+          {t.porReembolsar > 0 && (
+            <Button size="sm" variant="outline" className="gap-1.5 border-sky-200 text-sky-700 hover:bg-sky-50" onClick={onReembolsar} disabled={!t.tieneBanco}
+              title={t.tieneBanco ? "Registrar el reembolso" : "El trabajador aún no registra su cuenta bancaria en el portal"}>
+              <Landmark className="h-4 w-4" /> Reembolsar
+            </Button>
+          )}
+          <Button size="sm" variant="outline" className="gap-1.5 border-red-200 text-marca hover:bg-red-50 hover:text-red-700" onClick={onMover}>
+            <HandCoins className="h-4 w-4" /> Mover fondos
+          </Button>
+        </div>
       )}
     </li>
   );
@@ -394,16 +499,20 @@ const TIPOS: { id: TipoMovimiento; titulo: string; texto: string; Icon: typeof W
   { id: "ASIGNACION", titulo: "Asignar", texto: "Entregar fondos del área", Icon: ArrowDownLeft },
   { id: "DEVOLUCION", titulo: "Devolución", texto: "El trabajador devuelve saldo", Icon: Undo2 },
   { id: "AJUSTE", titulo: "Ajuste", texto: "Corregir (+ o −)", Icon: Scale },
+  { id: "EMERGENCIA", titulo: "Emergencia", texto: "Desde la reserva del área", Icon: Siren },
+  { id: "REEMBOLSO", titulo: "Reembolso", texto: "Devolver lo que puso de su bolsillo", Icon: Landmark },
 ];
 const RAPIDOS = [50_000, 100_000, 250_000, 500_000];
 const GLOSAS: Record<TipoMovimiento, string[]> = {
   ASIGNACION: ["Fondo por rendir del mes", "Refuerzo por actividad en terreno", "Fondo para evento"],
   DEVOLUCION: ["Devolución de saldo no utilizado", "Cierre de fondo del mes"],
   AJUSTE: ["Corrección de asignación", "Regularización con Tesorería"],
+  EMERGENCIA: ["Emergencia: reparación en terreno", "Emergencia: traslado imprevisto", "Emergencia: compra urgente de insumos"],
+  REEMBOLSO: ["Reembolso por transferencia", "Reembolso de gastos sobre el fondo"],
 };
 
 function DialogoMovimiento({ datos, onCerrar, onGuardado }: {
-  datos: { t: TrabajadorFondo; area: AreaFondo } | null; onCerrar: () => void; onGuardado: (rut: string) => void;
+  datos: { t: TrabajadorFondo; area: AreaFondo; tipo?: TipoMovimiento } | null; onCerrar: () => void; onGuardado: (rut: string) => void;
 }) {
   const [tipo, setTipo] = useState<TipoMovimiento>("ASIGNACION");
   const [monto, setMonto] = useState(0);
@@ -411,19 +520,46 @@ function DialogoMovimiento({ datos, onCerrar, onGuardado }: {
   const [glosa, setGlosa] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [banco, setBanco] = useState<DatosBanco | null | "cargando">(null);
 
   useEffect(() => {
-    if (datos) { setTipo("ASIGNACION"); setMonto(0); setNegativo(false); setGlosa(""); setError(null); }
+    if (!datos) return;
+    const inicial = datos.tipo ?? "ASIGNACION";
+    setTipo(inicial); setNegativo(false); setError(null);
+    setMonto(inicial === "REEMBOLSO" ? Math.round(datos.t.porReembolsar) : 0);
+    setGlosa(inicial === "REEMBOLSO" ? GLOSAS.REEMBOLSO[0] : "");
+    setBanco(null);
   }, [datos]);
+
+  // Datos bancarios completos: solo admin, solo al registrar un reembolso
+  const rutBanco = datos && tipo === "REEMBOLSO" && datos.t.tieneBanco ? datos.t.rut : null;
+  useEffect(() => {
+    if (!rutBanco) return;
+    let vigente = true;
+    setBanco("cargando");
+    fetch(`/api/fondos/banco/${encodeURIComponent(rutBanco)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((b) => vigente && setBanco(b))
+      .catch(() => vigente && setBanco(null));
+    return () => { vigente = false; };
+  }, [rutBanco]);
 
   const t = datos?.t;
   const a = datos?.area;
   const delta = tipo === "DEVOLUCION" || (tipo === "AJUSTE" && negativo) ? -monto : monto;
+  const regular = tipo === "ASIGNACION" || tipo === "DEVOLUCION" || tipo === "AJUSTE";
   const saldoDespues = (t?.disponible ?? 0) + delta;
-  const libreDespues = (a?.sinAsignar ?? 0) - delta;
+  // Segundo indicador: de donde sale el dinero segun el tipo
+  const fuente = !t || !a ? null
+    : tipo === "EMERGENCIA" ? { etiqueta: `Reserva de emergencia de ${a.nombre}`, antes: a.emergenciaLibre, despues: a.emergenciaLibre - delta }
+    : tipo === "REEMBOLSO" ? { etiqueta: "Se le debe al trabajador", antes: t.porReembolsar, despues: t.porReembolsar - delta }
+    : { etiqueta: `Sin asignar en ${a.nombre}`, antes: a.sinAsignar, despues: a.sinAsignar - (regular ? delta : 0) };
   const problema = !t || !a ? null
     : monto <= 0 ? "Ingresa un monto."
-    : delta > 0 && delta > a.sinAsignar ? `El área solo tiene ${pesos(a.sinAsignar)} sin asignar.`
+    : tipo === "EMERGENCIA" && delta > a.emergenciaLibre ? `La reserva de emergencia solo tiene ${pesos(a.emergenciaLibre)} disponibles.`
+    : tipo === "REEMBOLSO" && !t.tieneBanco ? "El trabajador aún no registra su cuenta bancaria en el portal."
+    : tipo === "REEMBOLSO" && delta > t.porReembolsar ? `Solo se le deben ${pesos(t.porReembolsar)}.`
+    : regular && delta > 0 && delta > a.sinAsignar ? `El área solo tiene ${pesos(a.sinAsignar)} sin asignar.`
     : delta < 0 && -delta > t.disponible ? `El saldo disponible es ${pesos(t.disponible)}.`
     : glosa.trim().length < 3 ? "Agrega una glosa." : null;
 
@@ -441,7 +577,7 @@ function DialogoMovimiento({ datos, onCerrar, onGuardado }: {
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok) { setError(d.error ?? "No se pudo registrar el movimiento."); return; }
-      toast.success(`${ETIQUETA_MOVIMIENTO[tipo]} registrada`, { description: `${t.nombre}: saldo ${pesos(d.saldo?.disponible)}` });
+      toast.success(`Movimiento registrado: ${ETIQUETA_MOVIMIENTO[tipo].toLowerCase()}`, { description: `${t.nombre}: saldo ${pesos(d.saldo?.disponible)}` });
       onGuardado(t.rut);
     } finally {
       setEnviando(false);
@@ -456,9 +592,10 @@ function DialogoMovimiento({ datos, onCerrar, onGuardado }: {
           <DialogDescription>{t?.nombre} · {t?.cargo} · {a?.nombre}</DialogDescription>
         </DialogHeader>
 
-        <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Tipo de movimiento">
-          {TIPOS.map(({ id, titulo, texto, Icon }) => (
-            <button key={id} type="button" role="radio" aria-checked={tipo === id} onClick={() => { setTipo(id); setError(null); }}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Tipo de movimiento">
+          {TIPOS.filter((x) => x.id !== "REEMBOLSO" || (t?.porReembolsar ?? 0) > 0).map(({ id, titulo, texto, Icon }) => (
+            <button key={id} type="button" role="radio" aria-checked={tipo === id}
+              onClick={() => { setTipo(id); setError(null); if (id === "REEMBOLSO" && t) { setMonto(Math.round(t.porReembolsar)); setGlosa(GLOSAS.REEMBOLSO[0]); } }}
               className={cn("flex flex-col items-start gap-1 rounded-xl border p-2.5 text-left transition-all",
                 tipo === id ? "border-marca bg-red-50 ring-2 ring-red-100" : "hover:bg-neutral-50")}>
               <Icon className={cn("h-4 w-4", tipo === id ? "text-marca" : "text-neutral-400")} />
@@ -510,6 +647,28 @@ function DialogoMovimiento({ datos, onCerrar, onGuardado }: {
           </div>
         </div>
 
+        {/* Cuenta de destino del reembolso (solo admin) */}
+        {tipo === "REEMBOLSO" && (
+          <div className="rounded-2xl border border-sky-200 bg-sky-50/70 p-3 text-sm">
+            <p className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sky-700"><Landmark className="h-3.5 w-3.5" /> Transferir a</p>
+            {!t?.tieneBanco ? (
+              <p className="text-amber-800">El trabajador aún no registra su cuenta bancaria en el portal.</p>
+            ) : banco === "cargando" ? (
+              <Skeleton className="h-10 w-full" />
+            ) : banco === null ? (
+              <p className="text-amber-800">No se pudieron leer los datos bancarios. Actualiza la página.</p>
+            ) : (
+              <div className="grid gap-x-4 gap-y-0.5 sm:grid-cols-2">
+                <p><span className="text-neutral-500">Banco:</span> <strong>{banco.banco}</strong></p>
+                <p><span className="text-neutral-500">Tipo:</span> {ETIQUETA_CUENTA[banco.tipoCuenta]}</p>
+                <p><span className="text-neutral-500">N.º:</span> <span className="font-mono font-semibold">{banco.numeroCuenta}</span></p>
+                <p><span className="text-neutral-500">Titular:</span> {banco.titular} · <span className="font-mono">{formatearRut(banco.rutTitular)}</span></p>
+                <p className="sm:col-span-2"><span className="text-neutral-500">Aviso a:</span> {banco.correoAviso}</p>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Vista previa */}
         <div className="grid grid-cols-2 gap-3 rounded-2xl bg-neutral-50 p-3">
           <div>
@@ -517,11 +676,13 @@ function DialogoMovimiento({ datos, onCerrar, onGuardado }: {
             <p className="text-sm tabular-nums text-neutral-400 line-through decoration-neutral-300">{pesos(antes)}</p>
             <p className={cn("font-display text-lg font-extrabold tabular-nums", saldoDespues < 0 ? "text-marca" : delta > 0 ? "text-green-700" : "text-neutral-900")}>{pesos(despues)}</p>
           </div>
-          <div>
-            <p className="text-[11px] font-medium text-neutral-500">Sin asignar en {a?.nombre}</p>
-            <p className="text-sm tabular-nums text-neutral-400 line-through decoration-neutral-300">{pesos(a?.sinAsignar)}</p>
-            <p className={cn("font-display text-lg font-extrabold tabular-nums", libreDespues < 0 ? "text-marca" : "text-neutral-900")}>{pesos(libreDespues)}</p>
-          </div>
+          {fuente && (
+            <div>
+              <p className="text-[11px] font-medium text-neutral-500">{fuente.etiqueta}</p>
+              <p className="text-sm tabular-nums text-neutral-400 line-through decoration-neutral-300">{pesos(fuente.antes)}</p>
+              <p className={cn("font-display text-lg font-extrabold tabular-nums", fuente.despues < 0 ? "text-marca" : "text-neutral-900")}>{pesos(fuente.despues)}</p>
+            </div>
+          )}
         </div>
 
         {(error || (problema && monto > 0)) && (

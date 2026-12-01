@@ -1,15 +1,16 @@
-// Detalle de una rendicion vista por el trabajador: recorrido, gastos,
-// observaciones con "que debes hacer" y respuesta del ERP.
+// Detalle de una rendicion vista por el trabajador: recorrido, estado y que
+// significa, por que se rechazo (cada error con su razon y que hacer) y sus
+// gastos. Los errores vienen reescritos por el servidor (src/lib/explicacion.ts):
+// no se muestran codigos contables, respuestas del ERP ni el texto del validador.
 import Link from "next/link";
 import { useState } from "react";
-import { BookOpen, Check, Clock, FileText, Lightbulb, Loader2, Send, Undo2, XCircle } from "lucide-react";
+import { BookOpen, Check, Clock, FileText, Info, Loader2, Send, Undo2, XCircle } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
-import { InsigniaErp, InsigniaNivel } from "@/components/panel/Insignias";
-import { enlacePolitica, URL_POLITICA_PORTAL } from "@/lib/reglas";
+import { enlacePolitica, reglaPorId, URL_POLITICA_PORTAL } from "@/lib/reglas";
 import { fecha, fechaHora, pesos } from "@/lib/formato";
 import { cn } from "@/lib/utils";
-import { COLOR, ETIQUETA, QUE_HACER, Rendicion } from "./modelo";
+import { COLOR, ETIQUETA, QUE_SIGNIFICA, Rendicion } from "./modelo";
 
 export function InsigniaPortal({ estado }: { estado: Rendicion["estado"] }) {
   return (
@@ -23,19 +24,17 @@ export function InsigniaPortal({ estado }: { estado: Rendicion["estado"] }) {
 
 type Tono = "ok" | "aviso" | "falla" | "espera" | "activo";
 function Recorrido({ r }: { r: Rendicion }) {
-  const enviadoErp = r.estado === "APROBADO" || r.estado === "PENDIENTE";
   const pasos: { t: string; d: string; tono: Tono }[] = [
     { t: "Enviada", d: r.origen === "PORTAL" ? "Desde el portal" : "Desde la plataforma", tono: r.estado === "ANULADA" ? "falla" : "ok" },
     {
-      t: "Revisión",
-      d: r.estado === "EN_REVISION" ? "Próxima corrida" : r.estado === "ANULADA" ? "Anulada" : r.estado === "APROBADO" ? "Sin observaciones" : r.estado === "PENDIENTE" ? "Con observaciones" : "Con errores",
-      tono: r.estado === "EN_REVISION" ? "activo" : r.estado === "APROBADO" ? "ok" : r.estado === "PENDIENTE" ? "aviso" : r.estado === "ANULADA" ? "espera" : "falla",
+      t: "En revisión",
+      d: r.estado === "EN_REVISION" ? "Próxima corrida" : r.estado === "ANULADA" ? "Anulada" : "Revisada",
+      tono: r.estado === "EN_REVISION" ? "activo" : r.estado === "ANULADA" ? "espera" : "ok",
     },
-    { t: "Contabilidad", d: enviadoErp ? "Enviada al ERP" : r.estado === "RECHAZADO" ? "Retenida" : "Pendiente", tono: enviadoErp ? "ok" : r.estado === "RECHAZADO" ? "falla" : "espera" },
     {
-      t: "Contabilizada",
-      d: r.erp === "CONTABILIZADO" ? "Lista" : r.erp === "RECHAZADO_ERP" ? "Rechazada por el ERP" : enviadoErp ? "Esperando ERP" : "—",
-      tono: r.erp === "CONTABILIZADO" ? "ok" : r.erp === "RECHAZADO_ERP" ? "falla" : enviadoErp ? "activo" : "espera",
+      t: "Resultado",
+      d: r.estado === "EN_REVISION" || r.estado === "ANULADA" ? "—" : ETIQUETA[r.estado],
+      tono: r.estado === "APROBADO" ? "ok" : r.estado === "PENDIENTE" ? "aviso" : r.estado === "RECHAZADO" ? "falla" : "espera",
     },
   ];
   const estilo: Record<Tono, string> = {
@@ -67,7 +66,10 @@ export default function DetalleRendicion({ r, onCerrar, onAnular }: {
   const lineasDoc = r?.documento?.lineas ?? [];
   const gastos = lineasDoc.filter((l) => !/^\[IVA\]/i.test(l.descripcion));
   const iva = lineasDoc.filter((l) => /^\[IVA\]/i.test(l.descripcion));
-  const errores = r?.hallazgos.filter((h) => h.nivel === "ERROR") ?? [];
+  const tono = r?.estado === "RECHAZADO" ? "border-red-200 bg-red-50 text-red-900"
+    : r?.estado === "PENDIENTE" ? "border-amber-200 bg-amber-50 text-amber-900"
+    : r?.estado === "APROBADO" ? "border-green-200 bg-green-50 text-green-900"
+    : r?.estado === "EN_REVISION" ? "border-blue-200 bg-blue-50 text-blue-900" : "border-slate-200 bg-slate-50 text-slate-700";
 
   return (
     <Sheet open={!!r} onOpenChange={(o) => !o && onCerrar()}>
@@ -85,42 +87,47 @@ export default function DetalleRendicion({ r, onCerrar, onAnular }: {
             <div className="space-y-5 px-5 py-4">
               <Recorrido r={r} />
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 gap-3">
                 <Dato etiqueta="Monto" valor={<span className="text-lg font-bold tabular-nums">{pesos(r.monto)}</span>} />
                 <Dato etiqueta="Fecha" valor={fecha(r.fecha)} />
-                <Dato etiqueta="Contabilidad (ERP)" valor={<InsigniaErp estado={r.erp} />} />
               </div>
 
-              {/* Que hacer: lo primero que ve el trabajador si hay problemas */}
-              {r.hallazgos.length > 0 && (
+              {/* Que significa el estado (sin el detalle de la revision) */}
+              <div className={cn("flex gap-3 rounded-xl border p-3 text-sm", tono)}>
+                <Info className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <p>{QUE_SIGNIFICA[r.estado]}</p>
+                </div>
+              </div>
+
+              {/* Por que se rechazo: cada error, su razon y que hacer */}
+              {r.motivos.length > 0 && (
                 <section>
-                  <h3 className={cn("mb-2 flex items-center gap-2 text-sm font-semibold", errores.length ? "text-red-700" : "text-amber-700")}>
-                    <Lightbulb className="h-4 w-4" />
-                    {errores.length ? "Esta rendición fue rechazada. Esto debes corregir:" : "Tiene observaciones. Revisa lo siguiente:"}
+                  <h3 className={cn("mb-2 flex items-center gap-2 text-sm font-semibold", r.estado === "RECHAZADO" ? "text-red-700" : "text-amber-700")}>
+                    <XCircle className="h-4 w-4" />
+                    {r.estado === "RECHAZADO"
+                      ? `¿Por qué se rechazó? ${r.motivos.filter((m) => m.nivel === "ERROR").length === 1 ? "1 error" : `${r.motivos.filter((m) => m.nivel === "ERROR").length} errores`}`
+                      : "Observaciones"}
                   </h3>
-                  <ul className="space-y-2">
-                    {r.hallazgos.map((h, i) => (
-                      <li key={i} className={cn("rounded-xl border p-3", h.nivel === "ERROR" ? "border-red-200 bg-red-50/60" : "border-amber-200 bg-amber-50/60")}>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <InsigniaNivel nivel={h.nivel} />
-                          <span className="text-xs font-medium text-slate-500">{h.regla.nombre}{h.linea !== null && ` · Gasto ${h.linea}`}</span>
+                  <ol className="space-y-2">
+                    {r.motivos.map((m, i) => (
+                      <li key={i} className={cn("rounded-xl border p-3", m.nivel === "ERROR" ? "border-red-200 bg-red-50/60" : "border-amber-200 bg-amber-50/60")}>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-wide">
+                          <span className={cn("rounded px-1.5 py-0.5", m.nivel === "ERROR" ? "bg-red-600 text-white" : "bg-amber-500 text-white")}>
+                            {m.nivel === "ERROR" ? "Error" : "Observación"}
+                          </span>
+                          {m.linea !== null && <span className="text-slate-500">Gasto {m.linea}</span>}
                         </div>
-                        <p className="mt-1.5 text-sm font-medium text-slate-900">{QUE_HACER[h.regla.id] ?? QUE_HACER.otra}</p>
-                        <p className="mt-0.5 text-xs text-slate-500">Detalle técnico: {h.texto}</p>
-                        <Link href={enlacePolitica(h.regla.seccion, URL_POLITICA_PORTAL)} className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-red-700 hover:underline">
+                        <p className="mt-1.5 text-sm font-semibold text-slate-900">{m.error}</p>
+                        <p className="mt-1 text-xs text-slate-600"><strong className="text-slate-700">Por qué:</strong> {m.porque}</p>
+                        <p className="mt-0.5 text-xs text-slate-600"><strong className="text-slate-700">Qué hacer:</strong> {m.queHacer}</p>
+                        <Link href={enlacePolitica(reglaPorId(m.regla).seccion, URL_POLITICA_PORTAL)} className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-red-700 hover:underline">
                           <BookOpen className="h-3 w-3" /> Qué dice la política
                         </Link>
                       </li>
                     ))}
-                  </ul>
+                  </ol>
                 </section>
-              )}
-
-              {r.estado === "EN_REVISION" && (
-                <div className="flex gap-3 rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
-                  <Clock className="mt-0.5 h-4 w-4 shrink-0" />
-                  <p>Contabilidad la revisará en la próxima corrida del proceso automático. Mientras tanto puedes anularla si te equivocaste y volver a ingresarla.</p>
-                </div>
               )}
 
               {/* Gastos */}
@@ -141,7 +148,7 @@ export default function DetalleRendicion({ r, onCerrar, onAnular }: {
                             <td className="px-3 py-2 text-xs text-slate-400">{l.nroLinea}</td>
                             <td className="px-3 py-2">
                               <p>{l.descripcion}</p>
-                              <p className="text-xs text-slate-500">{l.tipoGasto} · CeCo {l.centroCosto} · {fecha(l.fecha)} · Doc. {l.nroComprobante}</p>
+                              <p className="text-xs text-slate-500">{l.tipoGasto} · {fecha(l.fecha)} · Doc. {l.nroComprobante}</p>
                             </td>
                             <td className="px-3 py-2 text-right tabular-nums">
                               {pesos(l.total)}

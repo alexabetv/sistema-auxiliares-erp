@@ -28,6 +28,7 @@ const AREAS: Record<string, string> = {
   "4601": "Comercial",
   "5201": "Producción",
   "9401": "Administración",
+  "9501": "Gerencia de Proyectos",
 };
 
 // Presupuesto del periodo por area (ficticio)
@@ -36,7 +37,22 @@ const PRESUPUESTOS: Record<string, number> = {
   Comercial: 1_500_000,
   "Producción": 2_500_000,
   "Administración": 3_000_000,
+  "Gerencia de Proyectos": 2_500_000,
 };
+
+// Reserva de emergencia por area (aparte del presupuesto, ficticia)
+const RESERVAS_EMERGENCIA: Record<string, number> = {
+  Operaciones: 800_000,
+  Comercial: 300_000,
+  "Producción": 600_000,
+  "Administración": 400_000,
+  "Gerencia de Proyectos": 500_000,
+};
+
+// Fondo de emergencia de ejemplo: [RUT, monto, glosa, fecha]
+const EMERGENCIAS: [string, number, string, string][] = [
+  ["9998500-3", 150_000, "Emergencia: reparación de vehículo en terreno", "2026-10-14"],
+];
 
 // Fondos entregados a cada trabajador: [RUT, monto, glosa, fecha]
 const ASIGNACIONES: [string, number, string, string][] = [
@@ -60,7 +76,7 @@ const TRABAJADORES: [string, string, string, string][] = [
   ["13360060-4", "Matias Soto Herrera", "Productor", "5201"],
   ["16430815-4", "Valentina Diaz Morales", "Ejecutiva comercial", "4601"],
   ["16586960-5", "Benjamin Castro Pino", "Técnico de operaciones", "4301"],
-  ["18858183-8", "Fernanda Lagos Riquelme", "Analista de administración", "9401"],
+  ["18858183-8", "Alexabet Villasmil", "Profesional de proyectos", "9501"],
   ["9721960-5", "Joaquin Vera Salinas", "Jefe de producción", "5201"],
   ["11746093-2", "Antonia Munoz Bravo", "Asistente de producción", "5201"],
   ["18426773-K", "Isidora Pena Valdes", "Ejecutiva comercial", "4601"],
@@ -100,7 +116,15 @@ async function main() {
     await prisma.area.upsert({
       where: { nombre },
       update: {},
-      create: { nombre, centroCosto, presupuesto: PRESUPUESTOS[nombre] ?? 0 },
+      create: { nombre, centroCosto, presupuesto: PRESUPUESTOS[nombre] ?? 0, fondoEmergencia: RESERVAS_EMERGENCIA[nombre] ?? 0 },
+    });
+  }
+  if ((await prisma.movimientoFondo.count({ where: { tipo: "EMERGENCIA" } })) === 0) {
+    await prisma.movimientoFondo.createMany({
+      data: EMERGENCIAS.map(([rut, monto, glosa, fecha]) => ({
+        rut, monto, glosa, tipo: "EMERGENCIA" as const, creadoPor: "Carga inicial",
+        creadoEn: new Date(`${fecha}T12:00:00Z`),
+      })),
     });
   }
   if ((await prisma.movimientoFondo.count()) === 0) {
@@ -116,14 +140,16 @@ async function main() {
   // 4. Rendidor de demo (opcional)
   const claveRendidor = process.env.SEED_RENDIDOR_PASSWORD;
   if (claveRendidor) {
-    // Por defecto Fernanda Lagos: tiene documentos aprobados, con observaciones y rechazados
+    // Por defecto Alexabet Villasmil (Gerencia de Proyectos): tiene documentos
+    // aprobados, con observaciones y rechazados
     const rut = process.env.SEED_RENDIDOR_RUT ?? "18858183-8";
     const t = await prisma.trabajador.findUnique({ where: { rut } });
     if (t) {
       const h = await bcrypt.hash(claveRendidor, 10);
+      // Por RUT: si la cuenta ya existia con otro nombre o correo, se actualiza
       await prisma.user.upsert({
-        where: { email: t.correo },
-        update: { password: h, name: t.nombre, rut, role: "rendidor", activo: true },
+        where: { rut },
+        update: { email: t.correo, password: h, name: t.nombre, role: "rendidor", activo: true },
         create: { email: t.correo, password: h, name: t.nombre, rut, role: "rendidor" },
       });
       console.log(`Rendidor de demo listo -> ${t.correo}`);

@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/router";
 import { ReactNode } from "react";
 import { signOut, useSession } from "next-auth/react";
-import { BookOpen, ChevronDown, FilePlus2, KeyRound, LayoutGrid, LogOut } from "lucide-react";
+import { BookOpen, ChevronDown, FilePlus2, KeyRound, Landmark, LayoutGrid, LogOut } from "lucide-react";
 import AuxErpLogo from "@/components/ui/AuxErpLogo";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 const NAV = [
   { href: "/portal", nombre: "Mis rendiciones", corto: "Inicio", Icon: LayoutGrid },
   { href: "/portal/nueva", nombre: "Nueva rendición", corto: "Nueva", Icon: FilePlus2 },
+  { href: "/portal/cuenta", nombre: "Mis datos", corto: "Mis datos", Icon: Landmark },
   { href: "/portal/politica", nombre: "Política", corto: "Política", Icon: BookOpen },
 ];
 
@@ -89,6 +90,9 @@ export default function PortalLayout({
                 <p className="truncate text-xs text-neutral-500">{session?.user?.email}</p>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
+              <DropdownMenuItem onSelect={() => router.push("/portal/cuenta")}>
+                <Landmark className="h-4 w-4" /> Mis datos y cuenta bancaria
+              </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => router.push("/cambiar-clave")}>
                 <KeyRound className="h-4 w-4" /> Cambiar contraseña
               </DropdownMenuItem>
@@ -113,7 +117,7 @@ export default function PortalLayout({
 
       {/* Celular: navegacion inferior */}
       <nav className="fixed inset-x-0 bottom-0 z-30 border-t bg-white/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_-12px_rgb(0_0_0/0.15)] backdrop-blur sm:hidden" aria-label="Navegación del portal">
-        <div className="grid grid-cols-3">
+        <div className="grid grid-cols-4">
           {NAV.map(({ href, corto, Icon }) => {
             const activo = router.pathname === href;
             const esNueva = href === "/portal/nueva";

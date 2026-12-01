@@ -48,7 +48,7 @@ SEMILLA = 2026
 
 PERSONAS = [
     ('Camila', 'Rojas Fuentes'), ('Matias', 'Soto Herrera'), ('Valentina', 'Diaz Morales'),
-    ('Benjamin', 'Castro Pino'), ('Fernanda', 'Lagos Riquelme'), ('Joaquin', 'Vera Salinas'),
+    ('Benjamin', 'Castro Pino'), ('Alexabet', 'Villasmil'), ('Joaquin', 'Vera Salinas'),
     ('Antonia', 'Munoz Bravo'), ('Tomas', 'Araya Contreras'), ('Isidora', 'Pena Valdes'),
     ('Diego', 'Navarro Toledo'), ('Javiera', 'Sepulveda Rios'), ('Lucas', 'Fuentealba Ortiz'),
     ('Martina', 'Gallardo Paz'),      # usuario 1013: sin RUT en Rinde Gastos

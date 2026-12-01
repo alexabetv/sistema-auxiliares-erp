@@ -18,7 +18,7 @@ Checklist:
 - [ ] Carpeta `prueba/` con una copia de `data/demo/cabecera.csv` y `lineas.csv` (para el paso 6).
 - [ ] Evidencia real de cuando trabajabas en TVN (capturas de `evidence/`, logs) a mano.
 - [ ] Variable `SEED_RENDIDOR_PASSWORD` definida en Railway, para entrar al portal
-      como `fernanda.lagos@demo.local` en el paso 7. Abre esa sesión en una
+      como `alexabet.villasmil@demo.local` en el paso 7. Abre esa sesión en una
       ventana de incógnito, así tienes el panel y el portal abiertos a la vez.
 - [ ] Si en el ensayo registraste movimientos de fondos, quedan en la cartola
       (no se borran con `--limpiar-panel`). Revísalos o devuélvelos antes de entrar.
@@ -136,13 +136,13 @@ del maestro.
 - **Operaciones → Diego Navarro:** $600.000 asignados. Como REND-1001
   ($73.620) quedó rechazada en el paso 6, su saldo es **$353.260** y no
   $279.640. Es la prueba en vivo de que lo rechazado no descuenta.
-- **Administración → Fernanda Lagos → Mover fondos:** escribe $900.000. La
-  vista previa avisa que el área solo tiene $700.000 sin asignar y el botón
+- **Gerencia de Proyectos → Alexabet Villasmil → Mover fondos:** escribe
+  $1.200.000. La vista previa avisa que el área solo tiene $1.000.000 sin asignar y el botón
   queda bloqueado: no se puede repartir más que el presupuesto. Cambia a
   **$200.000**, elige la glosa sugerida y registra. El movimiento aparece en
   "Últimos movimientos".
 
-**Portal** (ventana de incógnito, `fernanda.lagos@demo.local`):
+**Portal** (ventana de incógnito, `alexabet.villasmil@demo.local`):
 - **Mi fondo:** saldo disponible, medidor de uso y desglose (asignado,
   aprobado y en revisión). Presiona **Actualizar**: el saldo sube en $200.000.
 - **Cartola del fondo:** cada asignación y cada rendición aprobada con el
@@ -150,7 +150,10 @@ del maestro.
 - **Nueva rendición:** agrega un gasto y muestra el recuadro "Tu fondo", que
   calcula en vivo cuánto le quedaría. Al enviarla queda **En revisión** y el
   saldo baja de inmediato (comprometido), aunque el ETL todavía no la procese.
-- Vuelve al panel → Fondos por área → Administración: la barra de Fernanda
+- **Rendición rechazada:** abre una en rojo. Muestra cada error (por ejemplo,
+  "El total declarado no coincide con la suma de sus gastos"), por qué la
+  política lo exige y qué hacer, sin códigos contables.
+- Vuelve al panel → Fondos por área → Gerencia de Proyectos: la barra de Alexabet
   muestra en ámbar lo que está en revisión.
 
 ---

@@ -62,7 +62,7 @@ Railway despliega desde GitHub. El repositorio **es** la carpeta
 | `SEED_ADMIN_PASSWORD` | La contraseña que usarás en la demo. No uses `Demo1234!`: es la de desarrollo local y aparece en el README |
 | `SEED_ADMIN_NAME` | `Administrador Demo` |
 | `EMPRESA_DOMINIO` | `demo.local`: dominio de los correos de los trabajadores (portal del rendidor) |
-| `SEED_RENDIDOR_PASSWORD` | Opcional. Si la defines, el seed crea la cuenta de demo `fernanda.lagos@demo.local` con esa contraseña, para mostrar el portal en la defensa |
+| `SEED_RENDIDOR_PASSWORD` | Opcional. Si la defines, el seed crea la cuenta de demo `alexabet.villasmil@demo.local` con esa contraseña, para mostrar el portal en la defensa |
 
 5. En **Settings → Networking**, haz clic en **Generate Domain**. Si Railway te
    pide un puerto, escribe `3000`. Copia la URL que te entrega, pégala en
@@ -168,6 +168,14 @@ y ERP simulados), sigue la sección "perfil simulado" de `etl/README.md`: debe d
   `DATABASE_PUBLIC_URL`, o la copiaste incompleta.
 - **El panel no muestra facturas:** el ETL aún no se ha ejecutado contra esa
   base. Sigue el Paso 3.
+- **Los fondos o saldos no cuadran (todo "disponible", nada rendido):** los
+  fondos descuentan lo rendido usando el RUT que el ETL guarda en cada
+  documento. Si la base de Railway se pobló con una versión del ETL anterior a
+  ese dato, o el ETL no se ha vuelto a correr desde que se agregaron los
+  fondos, lo rendido no descuenta de nadie. La pantalla **Fondos por área**
+  lo avisa con un recuadro amarillo. Solución: vuelve a ejecutar el ETL contra
+  esa base con `--una-vez --limpiar-panel` (Paso 3, opción A). No borra
+  presupuestos, movimientos, cuentas ni datos bancarios.
 
 **¿Cuesta dinero?** Railway entrega créditos de prueba al crear la cuenta;
 alcanzan para la demo. Los dos o tres servicios consumen poco.

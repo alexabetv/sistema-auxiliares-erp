@@ -1,18 +1,16 @@
-// GET /api/portal/catalogo — combinaciones contables (publicadas por el ETL)
-// para el formulario de nueva rendicion: que centros de costo admite cada cuenta.
+// GET /api/portal/catalogo — que tipos de gasto puede rendir el trabajador en
+// su area y si su area recupera IVA. Solo responde si/no por tipo: las
+// cuentas contables y los centros de costo no salen del servidor
+// (segregacion de funciones: eso es informacion de Contabilidad).
 import { NextApiRequest, NextApiResponse } from "next";
-import { prisma } from "@/lib/prisma";
 import { metodo } from "@/lib/auth";
 import { exigirRendidor } from "@/lib/portal";
-import { COMPANIA } from "@/lib/rendicion";
+import { habilitacionPara } from "@/lib/cuentasGasto";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!metodo(req, res, ["GET"])) return;
-  if (!(await exigirRendidor(req, res))) return;
-  const combinaciones = await prisma.combinacionContable.findMany({
-    where: { compania: COMPANIA },
-    select: { cuenta: true, centroCosto: true, vigente: true },
-    orderBy: [{ cuenta: "asc" }, { centroCosto: "asc" }],
-  });
-  return res.status(200).json({ combinaciones });
+  const ctx = await exigirRendidor(req, res);
+  if (!ctx) return;
+  res.setHeader("Cache-Control", "no-store");
+  return res.status(200).json({ habilitacion: await habilitacionPara(ctx.trabajador.centroCosto) });
 }

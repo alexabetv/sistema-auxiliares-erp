@@ -1,18 +1,24 @@
 // Modelo del portal del rendidor: une los documentos que publico el ETL con
 // las rendiciones que el trabajador envio desde el portal y aun no procesa.
+// La API (/api/portal/datos) entrega el estado de cada rendicion y, si se
+// rechazo u observo, el motivo ya explicado para el trabajador (sin el texto
+// tecnico del validador). No envia respuestas del ERP, datos contables ni
+// informacion de otros trabajadores o areas.
 import type { EstadoFactura } from "@/components/panel/tipos";
-import { Hallazgo, interpretarMotivo } from "@/lib/reglas";
 import { nroPortal } from "@/lib/rendicion";
-import type { SaldoFondo, TipoMovimiento } from "@/lib/fondosTipos";
+import type { Explicacion } from "@/lib/explicacion";
+import type { SaldoFondo, TipoCuentaBancaria, TipoMovimiento } from "@/lib/fondosTipos";
 
-export interface Trabajador { nombre: string; rut: string; correo: string; cargo: string; area: string; centroCosto: string }
+export type Motivo = Explicacion;
+
+export interface Trabajador { nombre: string; rut: string; correo: string; cargo: string; area: string }
 export interface DocumentoApi {
-  nroFactura: string; nombreProveedor: string; importeFactura: number; fechaFactura: string;
-  estadoFlexfield: EstadoFactura; descripcionEstado: string; createdAt: string; updatedAt: string;
+  nroFactura: string; importeFactura: number; fechaFactura: string;
+  estadoFlexfield: EstadoFactura;
   lineas: { nroLinea: number; descripcion: string; montoLinea: number }[];
 }
 export interface LineaSolicitud {
-  nroLinea: number; fecha: string; tipoGasto: string; cuenta: string; centroCosto: string;
+  nroLinea: number; fecha: string; tipoGasto: string;
   descripcion: string; nroComprobante: string; conIva: boolean; neto: number; iva: number; total: number;
 }
 export interface SolicitudApi {
@@ -22,16 +28,25 @@ export interface SolicitudApi {
 }
 export interface FondoPortal extends SaldoFondo {
   area: string;
-  presupuestoArea: number | null;
   movimientos: { tipo: TipoMovimiento; monto: number; glosa: string; fecha: string }[];
+}
+/** Totales del area del trabajador (sin el detalle de otras personas) */
+export interface AreaPortal {
+  nombre: string; trabajadores: number; presupuesto: number; asignado: number;
+  fondoEmergencia: number; emergenciaEntregada: number;
+}
+export interface BancoPortal {
+  banco: string; tipoCuenta: TipoCuentaBancaria; numeroCuenta: string; // enmascarado
+  titular: string; correoAviso: string; actualizadoEn: string;
 }
 export interface DatosPortal {
   trabajador: Trabajador;
   documentos: DocumentoApi[];
-  errores: { nroFactura: string; motivo: string; fecha: string }[];
-  respuestas: { nroFactura: string; estadoErp: string; fechaRespuesta: string }[];
+  motivos: (Motivo & { nroFactura: string })[];
   solicitudes: SolicitudApi[];
   fondo: FondoPortal;
+  area: AreaPortal | null;
+  banco: BancoPortal | null;
 }
 
 // Estado tal como lo ve el trabajador
@@ -43,12 +58,11 @@ export interface Rendicion {
   fecha: string; // del documento
   monto: number;
   estado: EstadoPortal;
-  descripcion: string; // motivo (portal) o resultado de la validacion (ETL)
+  descripcion: string; // motivo (portal) o resumen del estado
   origen: "PORTAL" | "SISTEMA"; // ingresada aqui o recibida desde la plataforma de rendiciones
   documento?: DocumentoApi;
   solicitud?: SolicitudApi;
-  hallazgos: Hallazgo[];
-  erp?: string;
+  motivos: Motivo[]; // por que se rechazo u observo (vacio si se aprobo)
 }
 
 export const ETIQUETA: Record<EstadoPortal, string> = {
@@ -67,33 +81,30 @@ export const COLOR: Record<EstadoPortal, string> = {
   ANULADA: "#94a3b8",
 };
 
-// Que debe hacer el trabajador segun la regla incumplida
-export const QUE_HACER: Record<string, string> = {
-  rut: "Revisa que tu RUT esté bien registrado en la plataforma de rendiciones. Si está correcto, avisa a Contabilidad.",
-  fechas: "Corrige la fecha del comprobante: debe existir en el calendario y no puede ser posterior a hoy.",
-  cuadratura: "El total no coincide con la suma de los gastos, o falta el detalle. Revisa los montos de cada gasto.",
-  combinacion: "El gasto quedó en una cuenta o centro de costo no habilitado. Vuelve a ingresarlo con otro tipo de gasto o centro de costo.",
-  "duplicados-cero": "Hay un gasto en cero, un monto negativo o un documento repetido. Elimínalo o corrige el monto.",
-  descripcion: "Agrega una descripción que explique para qué fue el gasto.",
-  otra: "Revisa esta observación con Contabilidad.",
+// Que significa cada estado para el trabajador y que debe hacer
+export const QUE_SIGNIFICA: Record<EstadoPortal, string> = {
+  EN_REVISION: "Contabilidad la revisará en la próxima corrida del proceso automático. Mientras tanto puedes anularla si te equivocaste.",
+  APROBADO: "Fue aprobada y descontada de tu fondo. No tienes que hacer nada.",
+  PENDIENTE: "Fue aceptada y descuenta de tu fondo, pero tiene observaciones que conviene corregir en tus próximas rendiciones.",
+  RECHAZADO: "No fue aceptada y no descuenta de tu fondo. Corrige lo que se indica abajo y vuelve a ingresarla.",
+  ANULADA: "La anulaste antes de que se revisara. No se envió a Contabilidad.",
 };
 
 /** 1 -> "1 rendición", 3 -> "3 rendiciones" (el plural no lleva tilde) */
 export const rendiciones = (n: number) => `${n} ${n === 1 ? "rendición" : "rendiciones"}`;
 
-// Texto para el trabajador segun el estado (el del ETL es tecnico)
 const RESUMEN: Partial<Record<EstadoPortal, string>> = {
-  APROBADO: "Aprobada y enviada a Contabilidad",
-  PENDIENTE: "Enviada a Contabilidad con observaciones",
-  RECHAZADO: "Retenida: tiene datos por corregir",
+  APROBADO: "Rendición aprobada",
+  PENDIENTE: "Rendición con observaciones",
+  RECHAZADO: "Rendición rechazada",
 };
 
 export function construirRendiciones(d: DatosPortal): Rendicion[] {
-  const hallazgos = new Map<string, Hallazgo[]>();
-  for (const e of d.errores) hallazgos.set(e.nroFactura, [...(hallazgos.get(e.nroFactura) ?? []), interpretarMotivo(e.motivo)]);
-  const erp = new Map<string, string>();
-  for (const r of d.respuestas) if (!erp.has(r.nroFactura)) erp.set(r.nroFactura, r.estadoErp);
   const solPorNro = new Map(d.solicitudes.map((s) => [nroPortal(s.numero), s]));
+  const motivos = new Map<string, Motivo[]>();
+  for (const { nroFactura, ...m } of d.motivos) motivos.set(nroFactura, [...(motivos.get(nroFactura) ?? []), m]);
+  // Primero los errores (lo que rechaza), luego las observaciones
+  for (const lista of motivos.values()) lista.sort((a, b) => (a.nivel === b.nivel ? 0 : a.nivel === "ERROR" ? -1 : 1));
 
   const lista: Rendicion[] = d.documentos.map((doc) => ({
     clave: doc.nroFactura,
@@ -101,12 +112,11 @@ export function construirRendiciones(d: DatosPortal): Rendicion[] {
     fecha: doc.fechaFactura,
     monto: doc.importeFactura,
     estado: doc.estadoFlexfield,
-    descripcion: solPorNro.get(doc.nroFactura)?.descripcion ?? RESUMEN[doc.estadoFlexfield] ?? doc.descripcionEstado,
+    descripcion: solPorNro.get(doc.nroFactura)?.descripcion ?? RESUMEN[doc.estadoFlexfield] ?? "",
     origen: solPorNro.has(doc.nroFactura) ? "PORTAL" : "SISTEMA",
     documento: doc,
     solicitud: solPorNro.get(doc.nroFactura),
-    hallazgos: hallazgos.get(doc.nroFactura) ?? [],
-    erp: erp.get(doc.nroFactura),
+    motivos: motivos.get(doc.nroFactura) ?? [],
   }));
   const publicados = new Set(d.documentos.map((x) => x.nroFactura));
   // Enviadas (o anuladas) desde el portal que el ETL aun no publico
@@ -116,7 +126,7 @@ export function construirRendiciones(d: DatosPortal): Rendicion[] {
     lista.push({
       clave: nro, nro, fecha: s.fechaDocumento, monto: s.total,
       estado: s.estado === "ANULADA" ? "ANULADA" : "EN_REVISION",
-      descripcion: s.descripcion, origen: "PORTAL", solicitud: s, hallazgos: [],
+      descripcion: s.descripcion, origen: "PORTAL", solicitud: s, motivos: [],
     });
   }
   return lista.sort((a, b) => b.fecha.localeCompare(a.fecha) || b.nro.localeCompare(a.nro));

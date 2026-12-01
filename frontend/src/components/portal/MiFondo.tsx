@@ -1,13 +1,17 @@
-// "Mi fondo": cuanto le asigno su area al trabajador, cuanto se ha descontado
-// por rendiciones aprobadas, cuanto esta en revision y cuanto le queda.
-// Incluye la cartola: cada movimiento con el saldo resultante.
+// "Mi fondo": cuanto le asigno su area al trabajador (fondo regular y de
+// emergencia), cuanto se ha descontado por rendiciones aprobadas, cuanto esta
+// en revision, cuanto le queda y, si gasto de su bolsillo, cuanto se le debe
+// reembolsar y a que cuenta. Incluye la cartola con el saldo resultante.
+import Link from "next/link";
 import { useMemo, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, ChevronDown, Clock, Info, PiggyBank, TriangleAlert, Wallet } from "lucide-react";
+import {
+  ArrowDownLeft, ArrowRight, ArrowUpRight, ChevronDown, Clock, HandCoins, Info, Landmark, PiggyBank, Siren, TriangleAlert, Wallet,
+} from "lucide-react";
 import { useConteo } from "@/hooks/useConteo";
-import { ETIQUETA_MOVIMIENTO, usoFondo } from "@/lib/fondosTipos";
+import { entregado, ETIQUETA_CUENTA, ETIQUETA_MOVIMIENTO, usoFondo } from "@/lib/fondosTipos";
 import { fecha, pesos } from "@/lib/formato";
 import { cn } from "@/lib/utils";
-import type { FondoPortal, Rendicion } from "./modelo";
+import type { BancoPortal, FondoPortal, Rendicion } from "./modelo";
 
 interface Entrada {
   clave: string;
@@ -20,18 +24,20 @@ interface Entrada {
   saldo?: number;
 }
 
-export default function MiFondo({ fondo, rendiciones, onAbrir }: {
+export default function MiFondo({ fondo, banco, rendiciones, onAbrir }: {
   fondo: FondoPortal;
+  banco: BancoPortal | null;
   rendiciones: Rendicion[];
   onAbrir: (clave: string) => void;
 }) {
   const [cartola, setCartola] = useState(false);
   const disponible = useConteo(fondo.disponible, 1100);
   const uso = usoFondo(fondo);
-  const pctConsumido = fondo.asignado > 0 ? Math.min((fondo.consumido / fondo.asignado) * 100, 100) : 0;
-  const pctRevision = fondo.asignado > 0 ? Math.min((fondo.comprometido / fondo.asignado) * 100, 100 - pctConsumido) : 0;
+  const base = entregado(fondo);
+  const pctConsumido = base > 0 ? Math.min((fondo.consumido / base) * 100, 100) : 0;
+  const pctRevision = base > 0 ? Math.min((fondo.comprometido / base) * 100, 100 - pctConsumido) : 0;
   const sobregiro = fondo.disponible < 0;
-  const sinFondo = fondo.asignado <= 0;
+  const sinFondo = base <= 0;
 
   // Cartola: asignaciones (+) y rendiciones que descuentan (-), con saldo corrido
   const entradas = useMemo(() => {
@@ -67,13 +73,14 @@ export default function MiFondo({ fondo, rendiciones, onAbrir }: {
               <p className={cn("font-display text-4xl font-black tabular-nums sm:text-5xl", sobregiro && "text-amber-200")}>{pesos(disponible)}</p>
               <p className="mt-1 text-sm text-white/75">
                 Fondo asignado por <strong className="text-white">{fondo.area}</strong>: {pesos(fondo.asignado)}
+                {fondo.emergencia > 0 && <> · emergencia {pesos(fondo.emergencia)}</>}
               </p>
             </div>
           </div>
-          {sobregiro && (
+          {sobregiro && fondo.porReembolsar === 0 && (
             <p className="relative mt-4 flex items-start gap-2 rounded-xl bg-black/20 px-3 py-2 text-xs font-medium">
               <TriangleAlert className="mt-px h-4 w-4 shrink-0 text-amber-200" />
-              Rendiste más de lo asignado. Contabilidad revisará la diferencia con tu área.
+              Lo que tienes en revisión supera tu saldo. Si se aprueba, Contabilidad te reembolsará la diferencia.
             </p>
           )}
           {sinFondo && !sobregiro && (
@@ -86,6 +93,8 @@ export default function MiFondo({ fondo, rendiciones, onAbrir }: {
         {/* Desglose */}
         <div className="flex flex-col justify-center gap-1 p-5">
           <Fila Icon={ArrowDownLeft} color="text-green-600 bg-green-50" etiqueta="Asignado por tu área" monto={fondo.asignado} signo="+" />
+          {fondo.emergencia > 0 && <Fila Icon={Siren} color="text-violet-600 bg-violet-50" etiqueta="Fondo de emergencia" monto={fondo.emergencia} signo="+" />}
+          {fondo.reembolsado > 0 && <Fila Icon={HandCoins} color="text-sky-600 bg-sky-50" etiqueta="Reembolsos recibidos" monto={fondo.reembolsado} signo="+" />}
           <Fila Icon={ArrowUpRight} color="text-marca bg-red-50" etiqueta="Rendiciones aprobadas" monto={fondo.consumido} signo="−" />
           <Fila Icon={Clock} color="text-amber-600 bg-amber-50" etiqueta="En revisión" monto={fondo.comprometido} signo="−" />
           <div className="mt-1 flex items-center justify-between border-t-2 border-dashed pt-3">
@@ -97,6 +106,30 @@ export default function MiFondo({ fondo, rendiciones, onAbrir }: {
           )}
         </div>
       </div>
+
+      {/* Reembolso: lo que el trabajador puso de su bolsillo */}
+      {fondo.porReembolsar > 0 ? (
+        <div className="flex flex-wrap items-center gap-3 border-t bg-sky-50/70 px-5 py-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-sky-100 text-sky-700"><HandCoins className="h-5 w-5" /></span>
+          <div className="min-w-0 flex-1 text-sm">
+            <p className="font-semibold text-sky-900">Te deben {pesos(fondo.porReembolsar)}</p>
+            <p className="text-xs text-sky-800/80">
+              {banco
+                ? <>Gastaste más de lo entregado. Tesorería te lo transferirá a tu {ETIQUETA_CUENTA[banco.tipoCuenta].toLowerCase()} {banco.numeroCuenta} ({banco.banco}).</>
+                : <>Gastaste más de lo entregado. Registra tu cuenta bancaria para que Tesorería te lo devuelva.</>}
+            </p>
+          </div>
+          <Link href="/portal/cuenta" className="inline-flex items-center gap-1 rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-sky-800 shadow-sm ring-1 ring-sky-200 hover:bg-sky-100">
+            <Landmark className="h-3.5 w-3.5" /> {banco ? "Ver mis datos bancarios" : "Registrar mi cuenta"} <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+      ) : !banco && (
+        <Link href="/portal/cuenta" className="flex items-center gap-2 border-t px-5 py-2.5 text-xs text-neutral-500 transition-colors hover:bg-neutral-50 hover:text-neutral-800">
+          <Landmark className="h-4 w-4 text-neutral-400" />
+          <span className="flex-1">Registra tu cuenta bancaria: la usaremos si alguna vez debemos reembolsarte gastos.</span>
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
+      )}
 
       {/* Cartola */}
       <button onClick={() => setCartola((c) => !c)} aria-expanded={cartola}
