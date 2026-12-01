@@ -19,7 +19,7 @@ const PERFILES: Record<Perfil, { titulo: string; ayuda: string; ejemplo: string;
   contabilidad: {
     titulo: "Contabilidad",
     ayuda: "Revisa la validación, responde al ERP y administra los fondos de cada área.",
-    ejemplo: "admin@demo.local",
+    ejemplo: "admin.alexabet@demo.local",
     Icon: Briefcase,
   },
   trabajador: {

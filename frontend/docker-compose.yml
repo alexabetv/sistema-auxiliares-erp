@@ -31,9 +31,9 @@ services:
       - DATABASE_URL=postgresql://demo_user:demo_pass@db:5432/auxiliares_erp
       - NEXTAUTH_URL=http://localhost:3000
       - NEXTAUTH_SECRET=solo-para-desarrollo-local-cambiar-en-railway
-      - SEED_ADMIN_EMAIL=admin@demo.local
+      - SEED_ADMIN_EMAIL=admin.alexabet@demo.local
       - SEED_ADMIN_PASSWORD=Demo1234!
-      - SEED_ADMIN_NAME=Administrador Demo
+      - SEED_ADMIN_NAME=Alexabet Villasmil
       # Portal del trabajador: dominio de los correos y rendidor de demo
       # (alexabet.villasmil@demo.local). Solo para desarrollo local.
       - EMPRESA_DOMINIO=demo.local

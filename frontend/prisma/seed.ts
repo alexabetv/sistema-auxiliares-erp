@@ -93,10 +93,16 @@ function correoDe(nombre: string) {
 
 async function main() {
   // 1. Administrador
-  const email = (process.env.SEED_ADMIN_EMAIL ?? "admin@demo.local").toLowerCase().trim();
+  const email = (process.env.SEED_ADMIN_EMAIL ?? "admin.alexabet@demo.local").toLowerCase().trim();
   const password = process.env.SEED_ADMIN_PASSWORD ?? "Demo1234!";
-  const name = process.env.SEED_ADMIN_NAME ?? "Administrador Demo";
+  const name = process.env.SEED_ADMIN_NAME ?? "Alexabet Villasmil";
   const hash = await bcrypt.hash(password, 10);
+  // Bases creadas con el correo anterior del administrador: se renombra esa
+  // cuenta en vez de dejar dos administradores
+  const ANTERIOR = "admin@demo.local";
+  if (email !== ANTERIOR && !(await prisma.user.findUnique({ where: { email } }))) {
+    await prisma.user.updateMany({ where: { email: ANTERIOR, role: "admin" }, data: { email } });
+  }
   await prisma.user.upsert({
     where: { email },
     update: { password: hash, name },
