@@ -53,7 +53,7 @@ class TestPortal(unittest.TestCase):
         _insertar_rendicion(self.conn, 1, [{'cuenta': '610120020', 'total': 11900, 'iva': 1900}])
         cab, lin, numeros = panel_db.leer_rendiciones_portal(self.conn)
         self.assertEqual(numeros, [1])
-        self.assertEqual(cab.iloc[0]['nro_factura'], 'WEB-00001')
+        self.assertEqual(cab.iloc[0]['nro_factura'], 'REND-3001')
         self.assertEqual(cab.iloc[0]['origen'], 'PORTAL')
         self.assertEqual(list(lin['monto_linea']), ['10000', '1900'])
         self.assertEqual(list(lin['seg2_cuenta']), ['610120020', '110221020'])

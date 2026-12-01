@@ -118,4 +118,7 @@ export function validarRendicion(r: RendicionEntrada, habilitacion: Habilitacion
 }
 
 export const totalRendicion = (lineas: LineaEntrada[]) => lineas.reduce((s, l) => s + (Number(l.total) || 0), 0);
-export const nroPortal = (numero: number) => `WEB-${String(numero).padStart(5, "0")}`;
+// Numero de rendicion con el formato de Rinde Gastos (REND-). Las del portal
+// parten en 3001 para no chocar con las de la plataforma (1001-2999).
+export const BASE_NRO_PORTAL = 3000;
+export const nroPortal = (numero: number) => `REND-${BASE_NRO_PORTAL + numero}`;

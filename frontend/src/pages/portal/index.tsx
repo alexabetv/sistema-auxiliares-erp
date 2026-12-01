@@ -53,7 +53,7 @@ export default function Portal() {
   }, [router]);
   useEffect(() => { cargar(); }, [cargar]);
 
-  // Recien enviada desde el asistente: /portal?nueva=WEB-00001
+  // Recien enviada desde el asistente: /portal?nueva=REND-3001
   useEffect(() => {
     const n = router.query.nueva;
     if (typeof n === "string" && datos) {

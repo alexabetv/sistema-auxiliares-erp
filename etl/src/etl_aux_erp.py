@@ -8,7 +8,7 @@
 #
 # CAMBIOS v9.2:
 #   - Las rendiciones ingresadas por los trabajadores en el portal del panel
-#     ("RendicionPortal", numeros WEB-xxxxx) se suman a la extraccion y se
+#     ("RendicionPortal", numeros REND-3001 en adelante) se suman a la extraccion y se
 #     validan con las mismas reglas; luego quedan marcadas como PROCESADA.
 #   - Se publica el catalogo contable en el panel (lo usa el formulario).
 #

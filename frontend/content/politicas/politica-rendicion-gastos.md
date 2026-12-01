@@ -26,7 +26,7 @@ trabajo con su propio dinero. Cubre dos tipos de documento:
 | Rendición de gastos | `REND-` | Detalle de los gastos realizados, que puede descontar un anticipo `SOL-` |
 
 Las rendiciones se registran en la plataforma de rendiciones o en el **portal
-del trabajador** del panel (con un número `WEB-`). En ambos casos, el proceso
+del trabajador** del panel (con un número `REND-` desde el 3001). En ambos casos, el proceso
 automático (ETL) las revisa con las mismas reglas antes de enviarlas al ERP. Un
 documento solo llega a la contabilidad si supera las revisiones de esta política.
 

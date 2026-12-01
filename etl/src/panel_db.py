@@ -82,7 +82,10 @@ _ALTER_SQLITE = ['ALTER TABLE "Factura" ADD COLUMN "rutRendidor" TEXT']
 
 # Imputacion de las lineas de IVA de las rendiciones del portal (igual que rinde_gastos.py)
 CUENTA_IVA = '110221020'
-PREFIJO_PORTAL = 'WEB-'
+# Numero con el formato de Rinde Gastos (REND-); las del portal parten en 3001
+# para no chocar con las de la plataforma
+PREFIJO_PORTAL = 'REND-'
+BASE_NRO_PORTAL = 3000
 
 
 class ConexionPanel:
@@ -310,8 +313,8 @@ def _a_fecha(valor):
 
 
 def nro_portal(numero):
-    """1 -> 'WEB-00001' (el mismo numero que muestra el portal)."""
-    return f'{PREFIJO_PORTAL}{int(numero):05d}'
+    """1 -> 'REND-3001' (el mismo numero que muestra el portal)."""
+    return f'{PREFIJO_PORTAL}{BASE_NRO_PORTAL + int(numero)}'
 
 
 def leer_rendiciones_portal(conn):

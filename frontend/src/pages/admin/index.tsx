@@ -28,6 +28,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import Indicadores, { FiltroTarjeta } from "@/components/panel/Indicadores";
 import { DatoDia, DatoRegla, DatoRendidor, GraficoEstados, GraficoEvolucion, GraficoReglas, GraficoRendidores } from "@/components/panel/Graficos";
 import ResumenEjecutivo from "@/components/panel/ResumenEjecutivo";
+import RecibidasPortal from "@/components/panel/RecibidasPortal";
 import MenuExportar from "@/components/panel/MenuExportar";
 import DetalleFactura from "@/components/panel/DetalleFactura";
 import LineaTiempoETL from "@/components/panel/LineaTiempoETL";
@@ -60,8 +61,8 @@ const URL_POR_DEFECTO = {
   erp: "",
   desde: "",
   hasta: "",
-  orden: "nro",
-  dir: "asc",
+  orden: "fecha",
+  dir: "desc",
   pag: "1",
   por: "15",
   doc: "",
@@ -521,6 +522,8 @@ export default function PanelRendiciones({ secciones }: { secciones: SeccionIndi
             <div className="tarjeta overflow-hidden"><ErrorCarga mensaje={facturas.mensaje} onReintentar={() => datos.cargarTodo()} /></div>
           ) : (
             <>
+              <RecibidasPortal version={version} />
+
               <ResumenEjecutivo
                 cargando={cargandoDocs}
                 total={resumen.total}
