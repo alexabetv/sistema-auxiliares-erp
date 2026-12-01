@@ -31,13 +31,14 @@ services:
       - DATABASE_URL=postgresql://demo_user:demo_pass@db:5432/auxiliares_erp
       - NEXTAUTH_URL=http://localhost:3000
       - NEXTAUTH_SECRET=solo-para-desarrollo-local-cambiar-en-railway
-      - SEED_ADMIN_EMAIL=admin.alexabet@demo.local
-      - SEED_ADMIN_PASSWORD=Demo1234!
+      - SEED_ADMIN_EMAIL=admin@demo.cl
+      - SEED_ADMIN_PASSWORD=admin123
       - SEED_ADMIN_NAME=Alexabet Villasmil
       # Portal del trabajador: dominio de los correos y rendidor de demo
-      # (alexabet.villasmil@demo.local). Solo para desarrollo local.
+      # (trabajador@demo.cl). Solo para desarrollo local.
       - EMPRESA_DOMINIO=demo.local
-      - SEED_RENDIDOR_PASSWORD=Rendidor1234!
+      - SEED_RENDIDOR_EMAIL=trabajador@demo.cl
+      - SEED_RENDIDOR_PASSWORD=trabajador123
       - CHOKIDAR_USEPOLLING=true
       # Next 15 vigila archivos con watchpack: sin sondeo no ve los cambios
       # hechos en Windows a traves del volumen montado.

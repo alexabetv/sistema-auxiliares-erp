@@ -5,8 +5,7 @@
 //    rendidor vea las rendiciones que el ETL publica con su RUT.
 // 3. Presupuesto de cada area y fondo inicial de cada trabajador. Solo se
 //    crean si no existen: no pisan lo que el administrador cambie despues.
-// 4. Opcional: crea una cuenta de rendidor de demo si se define
-//    SEED_RENDIDOR_PASSWORD (docker-compose lo hace en local).
+// 4. Crea la cuenta del trabajador de demo (trabajador@demo.cl).
 //
 // El seed NO genera facturas ni borra datos: eso lo publica el ETL.
 // Se ejecuta con: pnpm prisma db seed (o al arrancar el contenedor)
@@ -93,15 +92,16 @@ function correoDe(nombre: string) {
 
 async function main() {
   // 1. Administrador
-  const email = (process.env.SEED_ADMIN_EMAIL ?? "admin.alexabet@demo.local").toLowerCase().trim();
-  const password = process.env.SEED_ADMIN_PASSWORD ?? "Demo1234!";
+  const email = (process.env.SEED_ADMIN_EMAIL ?? "admin@demo.cl").toLowerCase().trim();
+  const password = process.env.SEED_ADMIN_PASSWORD ?? "admin123";
   const name = process.env.SEED_ADMIN_NAME ?? "Alexabet Villasmil";
   const hash = await bcrypt.hash(password, 10);
-  // Bases creadas con el correo anterior del administrador: se renombra esa
+  // Bases creadas con un correo anterior del administrador: se renombra esa
   // cuenta en vez de dejar dos administradores
-  const ANTERIOR = "admin@demo.local";
-  if (email !== ANTERIOR && !(await prisma.user.findUnique({ where: { email } }))) {
-    await prisma.user.updateMany({ where: { email: ANTERIOR, role: "admin" }, data: { email } });
+  const ANTERIORES = ["admin@demo.local", "admin.alexabet@demo.local"].filter((c) => c !== email);
+  if (!(await prisma.user.findUnique({ where: { email } }))) {
+    const previa = await prisma.user.findFirst({ where: { email: { in: ANTERIORES }, role: "admin" } });
+    if (previa) await prisma.user.update({ where: { id: previa.id }, data: { email } });
   }
   await prisma.user.upsert({
     where: { email },
@@ -143,23 +143,21 @@ async function main() {
     console.log(`Fondos: ${ASIGNACIONES.length} asignaciones iniciales cargadas.`);
   }
 
-  // 4. Rendidor de demo (opcional)
-  const claveRendidor = process.env.SEED_RENDIDOR_PASSWORD;
-  if (claveRendidor) {
-    // Por defecto Alexabet Villasmil (Gerencia de Proyectos): tiene documentos
-    // aprobados, con observaciones y rechazados
-    const rut = process.env.SEED_RENDIDOR_RUT ?? "18858183-8";
-    const t = await prisma.trabajador.findUnique({ where: { rut } });
-    if (t) {
-      const h = await bcrypt.hash(claveRendidor, 10);
-      // Por RUT: si la cuenta ya existia con otro nombre o correo, se actualiza
-      await prisma.user.upsert({
-        where: { rut },
-        update: { email: t.correo, password: h, name: t.nombre, role: "rendidor", activo: true },
-        create: { email: t.correo, password: h, name: t.nombre, rut, role: "rendidor" },
-      });
-      console.log(`Rendidor de demo listo -> ${t.correo}`);
-    }
+  // 4. Cuenta de trabajador de demo. Por defecto Alexabet Villasmil (Gerencia
+  //    de Proyectos): tiene documentos aprobados, con observaciones y rechazados
+  const claveRendidor = process.env.SEED_RENDIDOR_PASSWORD ?? "trabajador123";
+  const correoRendidor = (process.env.SEED_RENDIDOR_EMAIL ?? "trabajador@demo.cl").toLowerCase().trim();
+  const rut = process.env.SEED_RENDIDOR_RUT ?? "18858183-8";
+  const t = await prisma.trabajador.findUnique({ where: { rut } });
+  if (t) {
+    const h = await bcrypt.hash(claveRendidor, 10);
+    // Por RUT: si la cuenta ya existia con otro nombre o correo, se actualiza
+    await prisma.user.upsert({
+      where: { rut },
+      update: { email: correoRendidor, password: h, name: t.nombre, role: "rendidor", activo: true },
+      create: { email: correoRendidor, password: h, name: t.nombre, rut, role: "rendidor" },
+    });
+    console.log(`Trabajador de demo listo -> ${correoRendidor}`);
   }
 
   const facturas = await prisma.factura.count();

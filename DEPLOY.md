@@ -58,11 +58,11 @@ Railway despliega desde GitHub. El repositorio **es** la carpeta
 | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (Railway lo reemplaza por la URL interna de la base) |
 | `NEXTAUTH_URL` | La URL pública del paso 5, por ejemplo `https://tu-app.up.railway.app` |
 | `NEXTAUTH_SECRET` | Un texto aleatorio largo. Genéralo en tu computador: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
-| `SEED_ADMIN_EMAIL` | `admin.alexabet@demo.local` |
-| `SEED_ADMIN_PASSWORD` | La contraseña que usarás en la demo. No uses `Demo1234!`: es la de desarrollo local y aparece en el README |
+| `SEED_ADMIN_EMAIL` | Opcional. Si no la defines, el administrador es `admin@demo.cl` |
+| `SEED_ADMIN_PASSWORD` | Opcional. Si no la defines, la contraseña del administrador es `admin123` |
 | `SEED_ADMIN_NAME` | `Alexabet Villasmil` |
 | `EMPRESA_DOMINIO` | `demo.local`: dominio de los correos de los trabajadores (portal del rendidor) |
-| `SEED_RENDIDOR_PASSWORD` | Opcional. Si la defines, el seed crea la cuenta de demo `alexabet.villasmil@demo.local` con esa contraseña, para mostrar el portal en la defensa |
+| `SEED_RENDIDOR_EMAIL` / `SEED_RENDIDOR_PASSWORD` | Opcionales. Si no las defines, la cuenta de trabajador de demo es `trabajador@demo.cl` / `trabajador123` |
 
 5. En **Settings → Networking**, haz clic en **Generate Domain**. Si Railway te
    pide un puerto, escribe `3000`. Copia la URL que te entrega, pégala en
@@ -141,7 +141,7 @@ los archivos y actualiza el panel.
 cd sistema-auxiliares-erp/frontend
 docker compose up          # base de datos + panel en http://localhost:3000
 ```
-Usuario local: `admin.alexabet@demo.local` / `Demo1234!`. En otra terminal:
+Usuario local: `admin@demo.cl` / `admin123`. En otra terminal:
 ```bash
 cd sistema-auxiliares-erp/etl
 pip install -r requirements.txt
