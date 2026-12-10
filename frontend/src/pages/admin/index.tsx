@@ -578,7 +578,7 @@ export default function PanelRendiciones({ secciones }: { secciones: SeccionIndi
                     {errores.estado === "error" ? (
                       <div className="tarjeta"><ErrorCarga mensaje={errores.mensaje} onReintentar={datos.recargar.errores} /></div>
                     ) : (
-                      <GraficoReglas datos={datosReglas} cargando={errores.estado === "cargando"} activo={regla} onElegir={(id) => filtrar({ regla: regla === id ? "" : id })} />
+                      <GraficoReglas datos={datosReglas} altoMin={datosRendidores.length * 34 + 56} cargando={errores.estado === "cargando"} activo={regla} onElegir={(id) => filtrar({ regla: regla === id ? "" : id })} />
                     )}
                     <GraficoRendidores
                       datos={datosRendidores}

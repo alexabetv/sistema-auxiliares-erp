@@ -95,7 +95,7 @@ export default function MiFondo({ fondo, banco, rendiciones, onAbrir }: {
           <Fila Icon={ArrowDownLeft} color="text-green-600 bg-green-50" etiqueta="Asignado por tu área" monto={fondo.asignado} signo="+" />
           {fondo.emergencia > 0 && <Fila Icon={Siren} color="text-violet-600 bg-violet-50" etiqueta="Fondo de emergencia" monto={fondo.emergencia} signo="+" />}
           {fondo.reembolsado > 0 && <Fila Icon={HandCoins} color="text-sky-600 bg-sky-50" etiqueta="Reembolsos recibidos" monto={fondo.reembolsado} signo="+" />}
-          <Fila Icon={ArrowUpRight} color="text-marca bg-red-50" etiqueta="Rendiciones aprobadas" monto={fondo.consumido} signo="−" />
+          <Fila Icon={ArrowUpRight} color="text-marca bg-red-50" etiqueta="Rendiciones aceptadas" monto={fondo.consumido} signo="−" />
           <Fila Icon={Clock} color="text-amber-600 bg-amber-50" etiqueta="En revisión" monto={fondo.comprometido} signo="−" />
           <div className="mt-1 flex items-center justify-between border-t-2 border-dashed pt-3">
             <span className="flex items-center gap-2 text-sm font-bold text-neutral-900"><Wallet className="h-4 w-4 text-marca" /> Te queda</span>

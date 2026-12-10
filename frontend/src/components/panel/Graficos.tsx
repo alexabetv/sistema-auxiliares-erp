@@ -15,7 +15,7 @@ import {
 import { ReactElement, ReactNode, useMemo } from "react";
 import { COLOR_ESTADO, ETIQUETA_ESTADO, EstadoFactura } from "./tipos";
 import { Cargando, SinDatos } from "./Estados";
-import { pesos } from "@/lib/formato";
+import { pesos, pesosCorto } from "@/lib/formato";
 import { cn } from "@/lib/utils";
 
 const ESTADOS: EstadoFactura[] = ["APROBADO", "PENDIENTE", "RECHAZADO"];
@@ -156,13 +156,16 @@ export function GraficoReglas({
   cargando,
   activo,
   onElegir,
+  altoMin = 0,
 }: {
   datos: DatoRegla[];
   cargando: boolean;
   activo: string | null;
   onElegir: (id: string) => void;
+  /** Alto del grafico vecino, para que las dos tarjetas de la fila queden parejas. */
+  altoMin?: number;
 }) {
-  const alto = Math.max(200, datos.length * 38 + 36);
+  const alto = Math.max(200, datos.length * 38 + 36, altoMin);
   return (
     <Tarjeta titulo="Hallazgos por tipo de regla" ayuda="Haz clic en una barra para ver los documentos afectados."
       extra={<LeyendaMini items={[{ color: COLOR_ERROR, nombre: "Errores" }, { color: COLOR_AVISO, nombre: "Advertencias" }]} />}>
@@ -187,7 +190,7 @@ export function GraficoReglas({
               ) : null;
             }} />
             {(["errores", "advertencias"] as const).map((clave) => (
-              <Bar key={clave} dataKey={clave} stackId="a" isAnimationActive={false} className="cursor-pointer"
+              <Bar key={clave} dataKey={clave} stackId="a" isAnimationActive={false} className="cursor-pointer" maxBarSize={30}
                 fill={clave === "errores" ? COLOR_ERROR : COLOR_AVISO} radius={clave === "advertencias" ? [0, 6, 6, 0] : 0}
                 onClick={(_, i) => onElegir(datos[i].id)}>
                 {datos.map((d) => (
@@ -236,7 +239,7 @@ export function GraficoRendidores({
           <BarChart data={datos} layout="vertical" margin={{ left: 4, right: 20, top: 4, bottom: 4 }} barCategoryGap={8}>
             <CartesianGrid horizontal={false} stroke="#eeeef1" />
             <XAxis type="number" tick={EJE} axisLine={false} tickLine={false}
-              tickFormatter={(v: number) => (v >= 1_000_000 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v / 1000)}k`)} />
+              tickFormatter={pesosCorto} />
             <YAxis type="category" dataKey="nombre" width={150} tick={<EtiquetaEje ancho={146} />} axisLine={false} tickLine={false} interval={0} />
             <Tooltip cursor={{ fill: "#fff1f2" }} content={({ active, payload }) => {
               const p = payload?.[0]?.payload as DatoRendidor | undefined;
@@ -285,7 +288,7 @@ export function GraficoEvolucion({
   onRango: (r: [number, number] | null) => void;
 }) {
   const fmtEje = (v: number) =>
-    medida === "monto" ? (v >= 1_000_000 ? `$${(v / 1_000_000).toFixed(1)}M` : `$${Math.round(v / 1000)}k`) : String(v);
+    medida === "monto" ? pesosCorto(v) : String(v);
   return (
     <Tarjeta
       titulo="Evolución por fecha del documento"
@@ -313,7 +316,7 @@ export function GraficoEvolucion({
           <BarChart data={datos} margin={{ left: 0, right: 8, top: 4, bottom: 0 }} barCategoryGap={3}>
             <CartesianGrid vertical={false} stroke="#eeeef1" />
             <XAxis dataKey="etiqueta" tick={EJE} axisLine={false} tickLine={false} minTickGap={14} />
-            <YAxis tickFormatter={fmtEje} allowDecimals={false} width={54} tick={EJE} axisLine={false} tickLine={false} />
+            <YAxis tickFormatter={fmtEje} allowDecimals={false} width={70} tick={EJE} axisLine={false} tickLine={false} />
             <Tooltip cursor={{ fill: "#fff1f2" }} content={({ active, payload }) => {
               const p = payload?.[0]?.payload as DatoDia | undefined;
               if (!active || !p) return null;

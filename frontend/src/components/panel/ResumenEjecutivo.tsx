@@ -22,7 +22,7 @@ interface Props {
 
 const ESTADO_CORRIDA: Record<string, { etiqueta: string; clase: string }> = {
   EXITOSO: { etiqueta: "Exitosa", clase: "bg-green-500" },
-  CON_ERRORES: { etiqueta: "Con errores", clase: "bg-amber-500" },
+  CON_ERRORES: { etiqueta: "Completada con hallazgos", clase: "bg-amber-500" },
   FALLIDO: { etiqueta: "Fallida", clase: "bg-marca" },
 };
 

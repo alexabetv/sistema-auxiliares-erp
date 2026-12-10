@@ -21,7 +21,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { ErrorCarga, Insignia, SinDatos } from "@/components/panel/Estados";
 import { useConteo } from "@/hooks/useConteo";
 import { entregado, ETIQUETA_CUENTA, ETIQUETA_MOVIMIENTO, SaldoFondo, TipoCuentaBancaria, TipoMovimiento, usoFondo } from "@/lib/fondosTipos";
-import { pesos } from "@/lib/formato";
+import { plural, pesos } from "@/lib/formato";
 import { enmascararRut, formatearRut } from "@/lib/rut";
 import { cn } from "@/lib/utils";
 
@@ -47,7 +47,7 @@ interface DatosBanco {
 
 // Colores de los segmentos de presupuesto
 const SEG = {
-  consumido: { color: "var(--marca)", etiqueta: "Rendido aprobado" },
+  consumido: { color: "var(--marca)", etiqueta: "Rendido (enviado al ERP)" },
   comprometido: { color: "#f59e0b", etiqueta: "En revisión" },
   disponible: { color: "#ff95a2", etiqueta: "Saldo en trabajadores" },
   sinAsignar: { color: "#e6e6ea", etiqueta: "Sin asignar" },
@@ -159,8 +159,8 @@ export default function PaginaFondos() {
             <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 animate-flotar rounded-full bg-white/10 blur-2xl" />
             <div className="relative grid grid-cols-2 gap-4 lg:grid-cols-4">
               <Kpi etiqueta="Presupuesto total" valor={totales.presupuesto} Icon={Building2} detalle={`${datos?.areas.length ?? "–"} áreas`} cargando={!datos} />
-              <Kpi etiqueta="Asignado a trabajadores" valor={totales.asignado} Icon={HandCoins} detalle={`${totales.trabajadores} trabajadores · ${pesos(totales.emergencia)} de emergencia`} cargando={!datos} />
-              <Kpi etiqueta="Rendido aprobado" valor={totales.consumido} Icon={ArrowUpRight} detalle={`${pesos(totales.comprometido)} en revisión`} cargando={!datos} />
+              <Kpi etiqueta="Asignado a trabajadores" valor={totales.asignado} Icon={HandCoins} detalle={`${plural(totales.trabajadores, "trabajador")} · ${pesos(totales.emergencia)} de emergencia`} cargando={!datos} />
+              <Kpi etiqueta="Rendido y enviado al ERP" valor={totales.consumido} Icon={ArrowUpRight} detalle={`${pesos(totales.comprometido)} en revisión`} cargando={!datos} />
               <Kpi etiqueta="Sin asignar" valor={totales.sinAsignar} Icon={PiggyBank} detalle="Disponible para repartir" cargando={!datos} />
             </div>
             {datos && totales.presupuesto > 0 && (
@@ -336,7 +336,7 @@ function TarjetaArea({ a, activa, esAdmin, retraso, onElegir, onGuardado }: {
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate font-display text-base font-extrabold text-neutral-900">{a.nombre}</p>
-          <p className="text-[11px] text-neutral-400">CeCo {a.centroCosto} · {a.trabajadores.length} trabajadores</p>
+          <p className="text-[11px] text-neutral-400">CeCo {a.centroCosto} · {plural(a.trabajadores.length, "trabajador")}</p>
         </div>
         <div className="relative h-12 w-12 shrink-0">
           <svg viewBox="0 0 36 36" className="h-full w-full -rotate-90" aria-hidden>
@@ -385,7 +385,7 @@ function TarjetaArea({ a, activa, esAdmin, retraso, onElegir, onGuardado }: {
           consumido: a.consumido, comprometido: a.comprometido, disponible: Math.max(a.disponible, 0), sinAsignar: Math.max(a.sinAsignar, 0),
         }} />
         <div className="mt-2 grid grid-cols-2 gap-x-3 text-[11px]">
-          <span className="text-neutral-500">Aprobado <strong className="tabular-nums text-neutral-800">{pesos(a.consumido)}</strong></span>
+          <span className="text-neutral-500">Rendido <strong className="tabular-nums text-neutral-800">{pesos(a.consumido)}</strong></span>
           <span className="text-right text-neutral-500">Sin asignar <strong className="tabular-nums text-neutral-800">{pesos(a.sinAsignar)}</strong></span>
         </div>
       </div>

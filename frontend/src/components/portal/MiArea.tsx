@@ -21,7 +21,7 @@ export default function MiArea({ area, fondo }: { area: AreaPortal; fondo: Fondo
           <h2 className="flex items-center gap-2 font-display text-base font-extrabold text-neutral-900">
             <Building2 className="h-5 w-5 text-marca" /> Mi área: {area.nombre}
           </h2>
-          <p className="flex items-center gap-1.5 text-xs text-neutral-500"><Users className="h-3.5 w-3.5" /> {area.trabajadores} trabajadores comparten estos fondos</p>
+          <p className="flex items-center gap-1.5 text-xs text-neutral-500"><Users className="h-3.5 w-3.5" /> {area.trabajadores === 1 ? "Eres la única persona del área con este fondo" : `${area.trabajadores} trabajadores comparten estos fondos`}</p>
         </div>
       </div>
 

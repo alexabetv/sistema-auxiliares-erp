@@ -21,7 +21,7 @@ import MiArea from "@/components/portal/MiArea";
 import { useConteo } from "@/hooks/useConteo";
 import { COLOR, construirRendiciones, DatosPortal, ETIQUETA, EstadoPortal, Rendicion, rendiciones as cantidadRend } from "@/components/portal/modelo";
 import { enmascararRut } from "@/lib/rut";
-import { fecha, pesos } from "@/lib/formato";
+import { fecha, pesos, pesosCorto } from "@/lib/formato";
 import { cn } from "@/lib/utils";
 
 type Filtro = "TODAS" | EstadoPortal;
@@ -206,8 +206,8 @@ export default function Portal() {
                     <BarChart data={porMes} margin={{ left: 0, right: 8, top: 4 }}>
                       <CartesianGrid vertical={false} stroke="#e2e8f0" />
                       <XAxis dataKey="etiqueta" tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false} />
-                      <YAxis width={56} tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false}
-                        tickFormatter={(v: number) => (v >= 1_000_000 ? `$${(v / 1e6).toFixed(1)}M` : `$${Math.round(v / 1000)}k`)} />
+                      <YAxis width={72} tick={{ fontSize: 11, fill: "#64748b" }} axisLine={false} tickLine={false}
+                        tickFormatter={pesosCorto} />
                       <Tooltip cursor={{ fill: "#f1f5f9" }} formatter={(v, n) => [pesos(Number(v)), ETIQUETA[n as EstadoPortal] ?? n]} />
                       {(["APROBADO", "PENDIENTE", "EN_REVISION", "RECHAZADO"] as EstadoPortal[]).map((e, i, a) => (
                         <Bar key={e} dataKey={e} stackId="m" fill={COLOR[e]} radius={i === a.length - 1 ? [4, 4, 0, 0] : 0} maxBarSize={56} animationDuration={600} />

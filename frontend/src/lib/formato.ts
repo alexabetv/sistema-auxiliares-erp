@@ -17,3 +17,16 @@ export function duracion(ms: number) {
   const m = Math.floor(s / 60);
   return `${m} min ${Math.round(s % 60)} s`;
 }
+
+// Montos abreviados para los ejes de los graficos, con la convencion chilena:
+// "$350 mil", "$1,2 MM". Antes se mostraba "$0k" y "$1.1M" (formato ingles).
+export function pesosCorto(n: number) {
+  if (!n) return "$0";
+  const abs = Math.abs(n);
+  if (abs >= 1_000_000) return `$${(n / 1_000_000).toLocaleString("es-CL", { maximumFractionDigits: 1 })} MM`;
+  if (abs >= 1_000) return `$${Math.round(n / 1_000).toLocaleString("es-CL")} mil`;
+  return pesos(n);
+}
+
+// "1 trabajador" / "3 trabajadores"
+export const plural = (n: number, singular: string, varios = `${singular}es`) => `${n} ${n === 1 ? singular : varios}`;

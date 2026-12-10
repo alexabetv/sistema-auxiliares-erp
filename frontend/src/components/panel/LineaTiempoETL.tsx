@@ -7,7 +7,9 @@ import { Carga, ControlETL } from "./tipos";
 
 const ESTADOS: Record<string, { etiqueta: string; color: "verde" | "ambar" | "rojo"; Icon: typeof CheckCircle2; punto: string; barra: string }> = {
   EXITOSO: { etiqueta: "Exitosa", color: "verde", Icon: CheckCircle2, punto: "bg-green-500", barra: "bg-green-400" },
-  CON_ERRORES: { etiqueta: "Con errores", color: "ambar", Icon: AlertCircle, punto: "bg-amber-500", barra: "bg-amber-400" },
+  // CON_ERRORES: la corrida termino, pero hubo documentos con hallazgos
+  // (retenidos o con observaciones). No es una falla del proceso.
+  CON_ERRORES: { etiqueta: "Completada con hallazgos", color: "ambar", Icon: AlertCircle, punto: "bg-amber-500", barra: "bg-amber-400" },
   FALLIDO: { etiqueta: "Fallida", color: "rojo", Icon: XCircle, punto: "bg-red-500", barra: "bg-red-400" },
 };
 const estadoDe = (e: string) => ESTADOS[e] ?? ESTADOS.CON_ERRORES;
@@ -25,14 +27,14 @@ export default function LineaTiempoETL({ carga, onReintentar }: { carga: Carga<C
   }
 
   const maxMs = Math.max(...corridas.map((c) => c.duracionMs), 1);
-  const exitosas = corridas.filter((c) => c.estado === "EXITOSO").length;
+  const completadas = corridas.filter((c) => c.estado !== "FALLIDO").length;
   const promedio = Math.round(corridas.reduce((s, c) => s + c.duracionMs, 0) / corridas.length);
 
   return (
     <div className="space-y-4 p-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Resumen etiqueta="Corridas" valor={String(corridas.length)} />
-        <Resumen etiqueta="Exitosas" valor={`${exitosas} de ${corridas.length}`} />
+        <Resumen etiqueta="Completadas sin fallas" valor={`${completadas} de ${corridas.length}`} />
         <Resumen etiqueta="Duración promedio" valor={duracion(promedio)} />
         <Resumen etiqueta="Última corrida" valor={fechaHora(corridas[0].fechaEjecucion)} />
       </div>
