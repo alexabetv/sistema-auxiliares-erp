@@ -109,10 +109,23 @@ python src/etl_aux_erp.py --una-vez --limpiar-panel
 > `--una-vez` hace una sola corrida y termina. Sin esa opción, el ETL queda
 > repitiendo la corrida cada hora (como en producción) hasta que lo detengas.
 
-3. Refresca el panel web (botón **Actualizar**): verás **40 documentos** (los
-   archivos de `etl/data/demo/`) con sus estados reales, los errores con su
-   motivo y un enlace a la regla de la política, las respuestas del ERP y la
-   corrida registrada en "Control ETL".
+3. Refresca el panel web (botón **Actualizar**): verás **41 documentos** (los
+   archivos de `etl/data/demo/`: 28 aprobados, 3 con observaciones y 10
+   rechazados), más las rendiciones que los trabajadores hayan ingresado en el
+   portal (REND-3001 en adelante). También verás los errores con su motivo y un
+   enlace a la regla de la política, las respuestas del ERP y la corrida
+   registrada en "Control ETL".
+
+   **Antes de presentar**, vuelve a ejecutar este paso. Así la "Última corrida"
+   del panel queda con la fecha del día y los fondos descuentan lo rendido
+   según los datos actuales.
+
+   **Cómo saber si el panel de Railway está al día:** la pestaña Control ETL
+   debe mostrar una corrida reciente con 41 documentos o más, y la pantalla
+   Fondos por área no debe mostrar el recuadro amarillo "Los saldos no
+   reflejan lo rendido". Si ves menos documentos, fechas antiguas o todo el fondo
+   "disponible", la base de Railway tiene datos de una versión anterior del
+   ETL: repite este paso.
 
 ### Opción B: como un servicio más dentro de Railway
 
