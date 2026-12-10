@@ -70,7 +70,10 @@ export async function generarInformePdf(d: DatosExportacion): Promise<ArrayBuffe
   texto(pdf.splitTextToSize(alcance, ancho - 25)[0], M + 19, y, { size: 8.5, c: GRIS });
   if (d.ultimaCorrida) {
     const c = d.ultimaCorrida;
-    texto(`Última corrida del ETL: ${new Date(c.fechaEjecucion).toLocaleString("es-CL", { dateStyle: "medium", timeStyle: "short" })} · ${c.estado.replace("_", " ").toLowerCase()} · ${c.registrosProcesados} registros · ${duracion(c.duracionMs)}`,
+    // Mismas etiquetas que el panel: CON_ERRORES es una corrida que termino bien con documentos retenidos
+    const estadoCorrida = ({ EXITOSO: "exitosa", CON_ERRORES: "completada con hallazgos", FALLIDO: "fallida" } as Record<string, string>)[c.estado]
+      ?? c.estado.toLowerCase();
+    texto(`Última corrida del ETL: ${new Date(c.fechaEjecucion).toLocaleString("es-CL", { dateStyle: "medium", timeStyle: "short" })} · ${estadoCorrida} ·${c.registrosProcesados} registros · ${duracion(c.duracionMs)}`,
       M + 4, y + 4.6, { size: 7.5, c: GRIS });
   }
 
