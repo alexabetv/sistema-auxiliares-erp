@@ -28,6 +28,15 @@
 #     guardan en UTC, como las guarda Prisma. Antes se usaba la hora local del
 #     equipo que corre el ETL, y el panel mostraba la ultima corrida "hace 3 h"
 #     recien ejecutada (Chile, UTC-3).
+#
+# CAMBIOS v2.2 (rendiciones visibles al instante):
+#   - El panel publica cada rendicion del portal como documento PENDIENTE en
+#     cuanto el trabajador la envia (DESCRIPCION_RECIBIDA en el frontend), para que
+#     Contabilidad la apruebe o rechace sin esperar al ETL. El ETL la reemplaza
+#     con su resultado como a cualquier documento.
+#   - publicar_validacion() ya no sobrescribe una decision manual de
+#     Contabilidad ("Aprobado manualmente" / "Rechazado manualmente"): antes
+#     cada corrida la devolvia al estado que calculo el validador.
 # =============================================================================
 import logging
 import os
@@ -39,6 +48,11 @@ from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 import pandas as pd
 
 import validador_flexfield as v
+
+
+# Textos que escribe el panel al aprobar/rechazar a mano. Deben coincidir con
+# frontend/src/pages/api/facturas/actualizar-estado.ts.
+DESCRIPCIONES_MANUALES = ('Aprobado manualmente', 'Rechazado manualmente')
 
 
 def _ahora():
@@ -204,12 +218,16 @@ def publicar_validacion(conn, df_cab_val, df_lin_val, enviado=True):
             '"nombreProveedor" = EXCLUDED."nombreProveedor", '
             '"importeFactura" = EXCLUDED."importeFactura", '
             '"fechaFactura" = EXCLUDED."fechaFactura", '
-            '"estadoFlexfield" = EXCLUDED."estadoFlexfield", '
-            '"descripcionEstado" = EXCLUDED."descripcionEstado", '
+            # Una decision manual de Contabilidad se respeta (ver CAMBIOS v2.2)
+            '"estadoFlexfield" = CASE WHEN "Factura"."descripcionEstado" IN (%s, %s) '
+            'THEN "Factura"."estadoFlexfield" ELSE EXCLUDED."estadoFlexfield" END, '
+            '"descripcionEstado" = CASE WHEN "Factura"."descripcionEstado" IN (%s, %s) '
+            'THEN "Factura"."descripcionEstado" ELSE EXCLUDED."descripcionEstado" END, '
             '"rutRendidor" = EXCLUDED."rutRendidor", '
             '"updatedAt" = EXCLUDED."updatedAt" '
             'RETURNING "id"',
-            (_id(), nro, nombre, importe, fecha, estado, descripcion, rut, ahora, ahora),
+            (_id(), nro, nombre, importe, fecha, estado, descripcion, rut, ahora, ahora,
+             *DESCRIPCIONES_MANUALES, *DESCRIPCIONES_MANUALES),
         ).fetchone()[0]
 
         conn.execute('DELETE FROM "LineaFactura" WHERE "facturaId" = %s', (factura_id,))

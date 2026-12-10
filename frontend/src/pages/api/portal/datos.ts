@@ -12,6 +12,7 @@
 import { NextApiRequest, NextApiResponse } from "next";
 import { prisma } from "@/lib/prisma";
 import { metodo } from "@/lib/auth";
+import { DESCRIPCION_RECIBIDA } from "@/lib/rendicion";
 import { exigirRendidor } from "@/lib/portal";
 import { asignadoDelArea, emergenciaDelArea, saldoDe } from "@/lib/fondos";
 import { enmascararCuenta } from "@/lib/fondosTipos";
@@ -23,8 +24,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (!ctx) return;
   const t = ctx.trabajador;
 
+  // Sin los documentos provisionales (recien enviados, nadie los reviso): el
+  // trabajador los sigue viendo como su rendicion "En revision".
   const documentos = await prisma.factura.findMany({
-    where: { rutRendidor: ctx.rut },
+    where: { rutRendidor: ctx.rut, descripcionEstado: { not: DESCRIPCION_RECIBIDA } },
     orderBy: { fechaFactura: "desc" },
     include: { lineas: { orderBy: { nroLinea: "asc" } } },
   });

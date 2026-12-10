@@ -68,6 +68,35 @@ class TestPortal(unittest.TestCase):
         fila = self.conn.execute('SELECT "rutRendidor", "estadoFlexfield" FROM "Factura"').fetchone()
         self.assertEqual(fila, (RUT, 'APROBADO'))
 
+    def _publicar_rendicion_valida(self):
+        cab, lin, _ = panel_db.leer_rendiciones_portal(self.conn)
+        cab_val, lin_val, _ = v.validar_csv(cab, lin, combinaciones=CATALOGO, hoy=datetime(2026, 11, 20))
+        panel_db.publicar_validacion(self.conn, cab_val, lin_val)
+        return self.conn.execute('SELECT "estadoFlexfield", "descripcionEstado" FROM "Factura"').fetchone()
+
+    def test_etl_reemplaza_documento_recien_recibido(self):
+        # El panel lo publica PENDIENTE al enviarlo; el ETL pone su resultado
+        _insertar_rendicion(self.conn, 1, [{'cuenta': '610120020', 'total': 11900, 'iva': 1900}])
+        self.conn.execute(
+            'INSERT INTO "Factura" ("id", "nroFactura", "nombreProveedor", "importeFactura", "fechaFactura", '
+            '"estadoFlexfield", "descripcionEstado", "rutRendidor", "createdAt", "updatedAt") '
+            'VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)',
+            ('f1', 'REND-3001', 'Camila Rojas Fuentes', 11900, datetime(2026, 11, 10), 'PENDIENTE',
+             'Recibida desde el portal: pendiente de revisión', RUT, datetime(2026, 11, 11), datetime(2026, 11, 11)),
+        )
+        self.conn.commit()
+        self.assertEqual(self._publicar_rendicion_valida()[0], 'APROBADO')
+
+    def test_etl_respeta_decision_manual(self):
+        _insertar_rendicion(self.conn, 1, [{'cuenta': '610120020', 'total': 11900, 'iva': 1900}])
+        self.assertEqual(self._publicar_rendicion_valida()[0], 'APROBADO')
+        self.conn.execute(
+            'UPDATE "Factura" SET "estadoFlexfield" = %s, "descripcionEstado" = %s',
+            ('RECHAZADO', 'Rechazado manualmente'),
+        )
+        self.conn.commit()
+        self.assertEqual(self._publicar_rendicion_valida(), ('RECHAZADO', 'Rechazado manualmente'))
+
     def test_combinacion_vencida_rechaza_rendicion_del_portal(self):
         _insertar_rendicion(self.conn, 2, [{'cuenta': '610140040', 'total': 5000, 'iva': 0}])
         cab, lin, _ = panel_db.leer_rendiciones_portal(self.conn)

@@ -122,3 +122,8 @@ export const totalRendicion = (lineas: LineaEntrada[]) => lineas.reduce((s, l) =
 // parten en 3001 para no chocar con las de la plataforma (1001-2999).
 export const BASE_NRO_PORTAL = 3000;
 export const nroPortal = (numero: number) => `REND-${BASE_NRO_PORTAL + numero}`;
+// Descripcion del documento que se publica en el panel apenas el trabajador
+// envia la rendicion (antes de que el ETL la valide). Marca que nadie la ha
+// revisado: el ETL la reemplaza con su resultado y el portal del trabajador
+// la sigue mostrando "En revision" hasta que alguien la revise.
+export const DESCRIPCION_RECIBIDA = "Recibida desde el portal: pendiente de revisión";

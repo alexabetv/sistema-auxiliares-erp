@@ -4,7 +4,8 @@
 // el neto, el IVA y el total se recalculan aqui. La imputacion contable
 // (cuenta y centro de costo) la asigna el servidor: el trabajador solo elige
 // el tipo de gasto. Queda ENVIADA: el ETL la toma en su siguiente corrida y
-// la valida con todas sus reglas.
+// la valida con todas sus reglas. Ademas se publica de inmediato como
+// documento PENDIENTE en el panel, para que Contabilidad la vea y la resuelva.
 import { NextApiRequest, NextApiResponse } from "next";
 import { prisma } from "@/lib/prisma";
 import { metodo } from "@/lib/auth";
@@ -12,7 +13,7 @@ import { exigirRendidor } from "@/lib/portal";
 import { cuentaDeTipo, habilitacionPara } from "@/lib/cuentasGasto";
 import { saldoDe } from "@/lib/fondos";
 import {
-  desglosarIva, nroPortal, RendicionEntrada, tipoPorId, validarRendicion,
+  DESCRIPCION_RECIBIDA, desglosarIva, nroPortal, RendicionEntrada, tipoPorId, validarRendicion,
 } from "@/lib/rendicion";
 
 const texto = (v: unknown, max: number) => String(v ?? "").trim().slice(0, max);
@@ -71,18 +72,44 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     return res.status(400).json({ error: "Pagaste parte de esta rendición con tu dinero: registra tu cuenta bancaria para que podamos reembolsarte." });
   }
 
-  const creada = await prisma.rendicionPortal.create({
-    data: {
-      usuarioId: ctx.usuario.id,
-      rut: ctx.rut,
-      nombre: ctx.trabajador.nombre,
-      fechaDocumento: new Date(`${entrada.fechaDocumento}T12:00:00`),
-      descripcion: entrada.descripcion,
-      anticipo: entrada.anticipo ?? null,
-      total: lineas.reduce((s, l) => s + l.total, 0),
-      lineas: { create: lineas },
-    },
-    select: { id: true, numero: true, total: true },
+  // La rendicion y su documento en el panel se crean juntos: Contabilidad la
+  // ve en la tabla al instante, como PENDIENTE, y puede aprobarla o
+  // rechazarla sin esperar al ETL. Las lineas siguen el formato del ETL
+  // (el IVA en una linea aparte "[IVA] ...") para que el detalle se vea igual.
+  const creada = await prisma.$transaction(async (tx) => {
+    const r = await tx.rendicionPortal.create({
+      data: {
+        usuarioId: ctx.usuario.id,
+        rut: ctx.rut,
+        nombre: ctx.trabajador.nombre,
+        fechaDocumento: new Date(`${entrada.fechaDocumento}T12:00:00`),
+        descripcion: entrada.descripcion,
+        anticipo: entrada.anticipo ?? null,
+        total: totalRendido,
+        lineas: { create: lineas },
+      },
+      select: { id: true, numero: true, total: true },
+    });
+    const lineasPanel = lineas.flatMap((l) => {
+      const texto = l.nroComprobante ? `${l.descripcion} (doc. ${l.nroComprobante})` : l.descripcion;
+      return l.conIva && l.iva
+        ? [{ descripcion: texto, montoLinea: l.neto }, { descripcion: `[IVA] ${l.descripcion}`, montoLinea: l.iva }]
+        : [{ descripcion: texto, montoLinea: l.total }];
+    });
+    await tx.factura.create({
+      data: {
+        nroFactura: nroPortal(r.numero),
+        nombreProveedor: ctx.trabajador.nombre,
+        importeFactura: totalRendido,
+        // Fecha sin hora: medianoche UTC, igual que las que publica el ETL
+        fechaFactura: new Date(`${entrada.fechaDocumento}T00:00:00Z`),
+        estadoFlexfield: "PENDIENTE",
+        descripcionEstado: DESCRIPCION_RECIBIDA,
+        rutRendidor: ctx.rut,
+        lineas: { create: lineasPanel.map((l, i) => ({ nroLinea: i + 1, ...l })) },
+      },
+    });
+    return r;
   });
   return res.status(201).json({ ...creada, nro: nroPortal(creada.numero) });
 }
