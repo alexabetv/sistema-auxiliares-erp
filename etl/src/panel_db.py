@@ -22,17 +22,28 @@
 #   - leer_rendiciones_portal() / marcar_portal_procesadas(): las rendiciones
 #     ingresadas en el portal ("RendicionPortal") entran al ETL como un
 #     sistema de origen mas y se validan con las mismas reglas.
+#
+# CAMBIOS v2.1:
+#   - Las fechas de registro (corridas, errores, respuestas, procesadas) se
+#     guardan en UTC, como las guarda Prisma. Antes se usaba la hora local del
+#     equipo que corre el ETL, y el panel mostraba la ultima corrida "hace 3 h"
+#     recien ejecutada (Chile, UTC-3).
 # =============================================================================
 import logging
 import os
 import sqlite3
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 
 import pandas as pd
 
 import validador_flexfield as v
+
+
+def _ahora():
+    """Hora actual en UTC sin zona: el formato de las columnas DateTime de Prisma."""
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +176,7 @@ def publicar_validacion(conn, df_cab_val, df_lin_val, enviado=True):
     reemplaza sus lineas y registra cada hallazgo en "ErrorETL".
     Retorna la cantidad de documentos publicados.
     """
-    ahora = datetime.now()
+    ahora = _ahora()
     lineas_por_doc = {}
     for _, l in df_lin_val.iterrows():
         lineas_por_doc.setdefault(str(l.get('nro_factura', '')).strip(), []).append(l)
@@ -232,7 +243,7 @@ def publicar_validacion(conn, df_cab_val, df_lin_val, enviado=True):
 
 def publicar_respuestas_erp(conn, registros):
     """registros: lista de {nro_factura, estado, detalle} leidos de los .out del ERP."""
-    ahora = datetime.now()
+    ahora = _ahora()
     for r in registros:
         estado = str(r.get('estado', '')).strip().upper()
         estado_erp = ('CONTABILIZADO' if estado in ('OK', 'SUCCESS', 'ACCEPTED', 'PROCESADO')
@@ -252,7 +263,7 @@ def registrar_control(conn, estado, registros, duracion_ms):
     conn.execute(
         'INSERT INTO "ControlETL" ("id", "fechaEjecucion", "estado", "registrosProcesados", "duracionMs") '
         'VALUES (%s, %s, %s, %s, %s)',
-        (_id(), datetime.now(), estado, int(registros), int(duracion_ms)),
+        (_id(), _ahora(), estado, int(registros), int(duracion_ms)),
     )
     conn.commit()
 
@@ -370,7 +381,7 @@ def marcar_portal_procesadas(conn, numeros):
     """Marca como PROCESADA las rendiciones del portal que entraron a esta corrida."""
     if not numeros:
         return
-    ahora = datetime.now()
+    ahora = _ahora()
     for numero in numeros:
         conn.execute(
             'UPDATE "RendicionPortal" SET "estado" = %s, "procesadaEn" = COALESCE("procesadaEn", %s) '
