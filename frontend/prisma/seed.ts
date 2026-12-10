@@ -1,11 +1,11 @@
 // prisma/seed.ts
 // 1. Crea (o actualiza) el usuario administrador del panel.
-// 2. Carga el maestro de trabajadores ficticios (Empresa Demo S.A.). Sus RUT
+// 2. Carga el maestro de trabajadores ficticios (Empresa Ficticia S.A.). Sus RUT
 //    son los mismos de etl/data/demo/*.csv, para que la cuenta de cada
 //    rendidor vea las rendiciones que el ETL publica con su RUT.
 // 3. Presupuesto de cada area y fondo inicial de cada trabajador. Solo se
 //    crean si no existen: no pisan lo que el administrador cambie despues.
-// 4. Crea la cuenta del trabajador de demo (trabajador@demo.cl).
+// 4. Crea la cuenta del trabajador de prueba (trabajador@auxerp.cl).
 //
 // El seed NO genera facturas ni borra datos: eso lo publica el ETL.
 // Se ejecuta con: pnpm prisma db seed (o al arrancar el contenedor)
@@ -19,7 +19,14 @@ const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
 });
 
-const DOMINIO = (process.env.EMPRESA_DOMINIO ?? "demo.local").toLowerCase();
+// Valores de versiones anteriores (dominio "demo"): si Railway todavia tiene esas
+// variables definidas, se ignoran para no volver a crear las cuentas antiguas.
+const LEGADO = /(^|@)demo\.(cl|local)$/i;
+const env = (nombre: string) => {
+  const v = process.env[nombre]?.trim();
+  return v && !LEGADO.test(v) ? v : undefined;
+};
+const DOMINIO = (env("EMPRESA_DOMINIO") ?? "auxerp.cl").toLowerCase();
 
 // Areas ficticias por centro de costo
 const AREAS: Record<string, string> = {
@@ -84,7 +91,7 @@ const TRABAJADORES: [string, string, string, string][] = [
   ["21142824-4", "Lucas Fuentealba Ortiz", "Asistente de terreno", "4301"],
 ];
 
-// "Camila Rojas Fuentes" -> "camila.rojas@demo.local"
+// "Camila Rojas Fuentes" -> "camila.rojas@auxerp.cl"
 function correoDe(nombre: string) {
   const [n, a] = nombre.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().split(" ");
   return `${n}.${a}@${DOMINIO}`;
@@ -92,13 +99,13 @@ function correoDe(nombre: string) {
 
 async function main() {
   // 1. Administrador
-  const email = (process.env.SEED_ADMIN_EMAIL ?? "admin@demo.cl").toLowerCase().trim();
+  const email = (env("SEED_ADMIN_EMAIL") ?? "admin@auxerp.cl").toLowerCase().trim();
   const password = process.env.SEED_ADMIN_PASSWORD ?? "admin123";
   const name = process.env.SEED_ADMIN_NAME ?? "Alexabet Villasmil";
   const hash = await bcrypt.hash(password, 10);
   // Bases creadas con un correo anterior del administrador: se renombra esa
   // cuenta en vez de dejar dos administradores
-  const ANTERIORES = ["admin@demo.local", "admin.alexabet@demo.local"].filter((c) => c !== email);
+  const ANTERIORES = ["admin@demo.cl", "admin@demo.local", "admin.alexabet@demo.local"].filter((c) => c !== email);
   if (!(await prisma.user.findUnique({ where: { email } }))) {
     const previa = await prisma.user.findFirst({ where: { email: { in: ANTERIORES }, role: "admin" } });
     if (previa) await prisma.user.update({ where: { id: previa.id }, data: { email } });
@@ -143,10 +150,10 @@ async function main() {
     console.log(`Fondos: ${ASIGNACIONES.length} asignaciones iniciales cargadas.`);
   }
 
-  // 4. Cuenta de trabajador de demo. Por defecto Alexabet Villasmil (Gerencia
+  // 4. Cuenta de trabajador de prueba. Por defecto Alexabet Villasmil (Gerencia
   //    de Proyectos): tiene documentos aprobados, con observaciones y rechazados
   const claveRendidor = process.env.SEED_RENDIDOR_PASSWORD ?? "trabajador123";
-  const correoRendidor = (process.env.SEED_RENDIDOR_EMAIL ?? "trabajador@demo.cl").toLowerCase().trim();
+  const correoRendidor = (env("SEED_RENDIDOR_EMAIL") ?? "trabajador@auxerp.cl").toLowerCase().trim();
   const rut = process.env.SEED_RENDIDOR_RUT ?? "18858183-8";
   const t = await prisma.trabajador.findUnique({ where: { rut } });
   if (t) {
@@ -157,7 +164,7 @@ async function main() {
       update: { email: correoRendidor, password: h, name: t.nombre, role: "rendidor", activo: true },
       create: { email: correoRendidor, password: h, name: t.nombre, rut, role: "rendidor" },
     });
-    console.log(`Trabajador de demo listo -> ${correoRendidor}`);
+    console.log(`Trabajador de prueba listo -> ${correoRendidor}`);
   }
 
   const facturas = await prisma.factura.count();

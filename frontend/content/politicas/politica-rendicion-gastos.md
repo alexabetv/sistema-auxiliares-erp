@@ -1,11 +1,11 @@
 ---
 titulo: Política de Rendición de Gastos y Fondos por Rendir
-empresa: Empresa Demo S.A.
+empresa: Empresa Ficticia S.A.
 version: 1.0
 vigencia: 2026
 ---
 
-> **Documento ficticio elaborado con fines académicos. Empresa Demo S.A. no existe.**
+> **Documento ficticio elaborado con fines académicos. Empresa Ficticia S.A. no existe.**
 > Esta política acompaña al proyecto Sistema Auxiliares ERP. Las reglas marcadas
 > como **[Validada por el ETL]** son las que el sistema revisa automáticamente;
 > las marcadas como **[Regla de la empresa]** se controlan de forma manual.
@@ -14,7 +14,7 @@ vigencia: 2026
 
 ## 1. Objetivo y alcance {#objetivo-alcance}
 
-Esta política fija cómo se rinden los gastos de trabajo en Empresa Demo S.A. y
+Esta política fija cómo se rinden los gastos de trabajo en Empresa Ficticia S.A. y
 qué condiciones debe cumplir cada rendición para registrarse en la contabilidad.
 
 Se aplica a todas las personas que reciben un fondo por rendir o pagan gastos de
@@ -97,7 +97,7 @@ Mensajes que muestra el panel:
 **[Regla de la empresa]**
 
 - Cada gasto se respalda con una **boleta o factura** legible, emitida a nombre
-  de Empresa Demo S.A. cuando corresponda.
+  de Empresa Ficticia S.A. cuando corresponda.
 - Si no existe comprobante (por ejemplo, un peaje sin ticket), se adjunta una
   declaración simple del gasto, firmada por la persona y su jefatura.
 - El comprobante se sube a la plataforma de rendiciones junto con el gasto.
@@ -169,7 +169,7 @@ por tres segmentos: **compañía**, **cuenta** y **centro de costo (CeCo)**.
 - En cada **línea**, los tres segmentos son obligatorios.
 - La combinación debe **existir** en el catálogo y estar **vigente**.
 
-**Compañía:** `01` (Empresa Demo S.A.).
+**Compañía:** `01` (Empresa Ficticia S.A.).
 
 **Cuentas:**
 

@@ -200,7 +200,7 @@ export default function PaginaUsuarios() {
 
       <NuevaCuenta
         abierta={creando}
-        dominio={datos?.dominio ?? "demo.local"}
+        dominio={datos?.dominio ?? "auxerp.cl"}
         onCerrar={() => setCreando(false)}
         onCreada={(c) => { setCreando(false); setClave({ ...c, nueva: true }); cargar(); }}
       />

@@ -10,7 +10,9 @@ import { exigirRol, metodo } from "@/lib/auth";
 import { claveTemporal } from "@/lib/clave";
 import { normalizarRut, rutValido } from "@/lib/rut";
 
-export const DOMINIO = (process.env.EMPRESA_DOMINIO ?? "demo.local").toLowerCase();
+// "demo.local" era el dominio de versiones anteriores: se ignora si quedo definido en Railway
+const dominioEnv = process.env.EMPRESA_DOMINIO?.trim().toLowerCase();
+export const DOMINIO = dominioEnv && dominioEnv !== "demo.local" ? dominioEnv : "auxerp.cl";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (!metodo(req, res, ["GET", "POST"])) return;

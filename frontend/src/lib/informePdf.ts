@@ -57,7 +57,7 @@ export async function generarInformePdf(d: DatosExportacion): Promise<ArrayBuffe
   texto("Informe de rendiciones de gastos", M, 23, { size: 15, bold: true, c: [255, 255, 255] });
   texto(`Emitido el ${emision}`, W - M, 13.6, { size: 8, c: [255, 230, 233], align: "right" });
   texto(`Por ${d.usuario}`, W - M, 18.5, { size: 8, c: [255, 230, 233], align: "right" });
-  texto("Empresa Demo S.A. · datos ficticios", W - M, 23.4, { size: 8, c: [255, 230, 233], align: "right" });
+  texto("Empresa Ficticia S.A. · datos ficticios", W - M, 23.4, { size: 8, c: [255, 230, 233], align: "right" });
 
   // ── Alcance ────────────────────────────────────────────────────────────────
   let y = 40;
@@ -232,7 +232,7 @@ export async function generarInformePdf(d: DatosExportacion): Promise<ArrayBuffe
     }
     pdf.setDrawColor(...LINEA);
     pdf.line(M, H - 11, W - M, H - 11);
-    texto("Proyecto de título · Empresa Demo S.A. · Datos ficticios", M, H - 6.5, { size: 7.5, c: GRIS });
+    texto("Proyecto de título · caso TVN · Datos ficticios", M, H - 6.5, { size: 7.5, c: GRIS });
     texto(`Página ${i} de ${paginas}`, W - M, H - 6.5, { size: 7.5, c: GRIS, align: "right" });
   }
 

@@ -19,7 +19,7 @@ de negocio y contables, y ofrece un panel web de gestión y seguimiento.
 | `database/` | Documentación del esquema (`schema.sql`). |
 | `docs/` | Entregables de cada fase del proyecto de título. |
 | `DEPLOY.md` | Guía paso a paso para publicarlo en Railway. |
-| `GUION_DEMO.md` | Guion para la demostración ante la comisión. |
+| `GUION_PRESENTACION.md` | Guion para la demostración ante la comisión. |
 
 ## Flujo
 
@@ -39,7 +39,7 @@ Archivos Rinde Gastos ──► ETL Python ────────────�
 ```bash
 # 1) Base de datos + panel web (requiere Docker Desktop)
 cd frontend
-docker compose up                     # http://localhost:3000  (admin@demo.cl / admin123; trabajador@demo.cl / trabajador123)
+docker compose up                     # http://localhost:3000  (admin@auxerp.cl / admin123; trabajador@auxerp.cl / trabajador123)
 
 # 2) En otra terminal: validar los archivos y publicar en el panel
 cd etl

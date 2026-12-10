@@ -19,13 +19,13 @@ const PERFILES: Record<Perfil, { titulo: string; ayuda: string; ejemplo: string;
   contabilidad: {
     titulo: "Contabilidad",
     ayuda: "Revisa la validación, responde al ERP y administra los fondos de cada área.",
-    ejemplo: "admin@demo.cl",
+    ejemplo: "admin@auxerp.cl",
     Icon: Briefcase,
   },
   trabajador: {
     titulo: "Trabajador",
     ayuda: "Ingresa tus rendiciones, revisa si fueron aprobadas y controla tu saldo.",
-    ejemplo: "trabajador@demo.cl",
+    ejemplo: "trabajador@auxerp.cl",
     Icon: UserRound,
   },
 };
@@ -87,7 +87,7 @@ export default function Login() {
         <div className="relative flex items-center justify-between px-6 py-5 lg:px-12 lg:py-8">
           <AuxErpLogo size="md" variante="blanco" />
           <span className="rounded-full bg-white/15 px-3 py-1 text-[11px] font-semibold ring-1 ring-white/25 backdrop-blur">
-            Entorno de demostración
+            Proyecto de título · caso TVN
           </span>
         </div>
 
@@ -196,7 +196,7 @@ export default function Login() {
           </p>
 
           <footer className="border-t pt-4 text-center text-[11px] text-neutral-400">
-            © {new Date().getFullYear()} Proyecto de título · Empresa Demo S.A. · Datos ficticios
+            © {new Date().getFullYear()} Proyecto de título basado en la práctica en TVN · Datos ficticios
           </footer>
         </form>
       </section>

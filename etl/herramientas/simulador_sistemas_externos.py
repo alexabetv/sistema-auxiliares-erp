@@ -98,7 +98,7 @@ def generar_datos(hoy=None):
         else:
             identificacion = _rut(rnd.randint(8_000_000, 21_999_999), dv_incorrecto=(uid == 1014))
         usuarios.append({'Id': uid, 'Identification': identificacion,
-                         'FirstName': nombre, 'LastName': apellido, 'Email': f'usuario{uid}@demo.local'})
+                         'FirstName': nombre, 'LastName': apellido, 'Email': f'usuario{uid}@auxerp.cl'})
 
     rendiciones, gastos = [], []
     fondos = [7001 + i for i in range(6)]

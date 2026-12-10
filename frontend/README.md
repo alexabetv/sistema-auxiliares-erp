@@ -19,7 +19,7 @@ docker compose up
 ```
 
 Esto levanta PostgreSQL, aplica las migraciones de Prisma, crea el usuario demo
-y deja la app en http://localhost:3000 (administrador `admin@demo.cl` / `admin123`, trabajador `trabajador@demo.cl` / `trabajador123`).
+y deja la app en http://localhost:3000 (administrador `admin@auxerp.cl` / `admin123`, trabajador `trabajador@auxerp.cl` / `trabajador123`).
 
 El panel parte **vacío**. Las facturas, errores, respuestas del ERP y el
 historial de corridas los publica el ETL con el resultado real de la

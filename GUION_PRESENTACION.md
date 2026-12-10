@@ -17,7 +17,7 @@ Checklist:
 - [ ] Panel de Railway abierto y con la sesión iniciada.
 - [ ] Carpeta `prueba/` con una copia de `data/demo/cabecera.csv` y `lineas.csv` (para el paso 6).
 - [ ] Evidencia real de cuando trabajabas en TVN (capturas de `evidence/`, logs) a mano.
-- [ ] Entrar al portal como `trabajador@demo.cl` / `trabajador123` en el paso 7. Abre esa sesión en una
+- [ ] Entrar al portal como `trabajador@auxerp.cl` / `trabajador123` en el paso 7. Abre esa sesión en una
       ventana de incógnito, así tienes el panel y el portal abiertos a la vez.
 - [ ] Si en el ensayo registraste movimientos de fondos, quedan en la cartola
       (no se borran con `--limpiar-panel`). Revísalos o devuélvelos antes de entrar.
@@ -141,7 +141,7 @@ del maestro.
   **$200.000**, elige la glosa sugerida y registra. El movimiento aparece en
   "Últimos movimientos".
 
-**Portal** (ventana de incógnito, `trabajador@demo.cl`):
+**Portal** (ventana de incógnito, `trabajador@auxerp.cl`):
 - **Mi fondo:** saldo disponible, medidor de uso y desglose (asignado,
   aprobado y en revisión). Presiona **Actualizar**: el saldo sube en $200.000.
 - **Cartola del fondo:** cada asignación y cada rendición aprobada con el
