@@ -84,7 +84,9 @@ Así la comisión ve el ETL funcionando en vivo en tu pantalla.
 
 1. En Railway, abre el servicio **Postgres → Variables** y copia el valor de
    **`DATABASE_PUBLIC_URL`**. Usa esa y no `DATABASE_URL`: la interna solo
-   funciona dentro de Railway.
+   funciona dentro de Railway. Si `DATABASE_PUBLIC_URL` no aparece, activa el
+   acceso público en **Postgres → Settings → Networking → TCP Proxy** (puerto
+   5432); la dirección termina en `proxy.rlwy.net:<puerto>/railway`.
 2. En tu computador (Python 3.12, ver `etl/.python-version`):
 
 **Windows (PowerShell):**
@@ -109,8 +111,8 @@ python src/etl_aux_erp.py --una-vez --limpiar-panel
 > `--una-vez` hace una sola corrida y termina. Sin esa opción, el ETL queda
 > repitiendo la corrida cada hora (como en producción) hasta que lo detengas.
 
-3. Refresca el panel web (botón **Actualizar**): verás **41 documentos** (los
-   archivos de `etl/data/demo/`: 28 aprobados, 3 con observaciones y 10
+3. Refresca el panel web (botón **Actualizar**): verás **40 documentos** (los
+   archivos de `etl/data/demo/`: 27 aprobados, 3 con observaciones y 10
    rechazados), más las rendiciones que los trabajadores hayan ingresado en el
    portal (REND-3001 en adelante). También verás los errores con su motivo y un
    enlace a la regla de la política, las respuestas del ERP y la corrida
@@ -121,7 +123,7 @@ python src/etl_aux_erp.py --una-vez --limpiar-panel
    según los datos actuales.
 
    **Cómo saber si el panel de Railway está al día:** la pestaña Control ETL
-   debe mostrar una corrida reciente con 41 documentos o más, y la pantalla
+   debe mostrar una corrida reciente con 40 documentos o más, y la pantalla
    Fondos por área no debe mostrar el recuadro amarillo "Los saldos no
    reflejan lo rendido". Si ves menos documentos, fechas antiguas o todo el fondo
    "disponible", la base de Railway tiene datos de una versión anterior del
